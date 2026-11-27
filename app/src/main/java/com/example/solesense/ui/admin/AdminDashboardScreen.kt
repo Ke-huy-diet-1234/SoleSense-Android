@@ -45,6 +45,7 @@ fun AdminDashboardScreen(
     onLogoutClick: () -> Unit
 ) {
     var activeSubScreen by remember { mutableStateOf<String?>(null) } // "VOUCHER", "ORDER", "NOTIFICATION", "PRODUCT", "OPS"
+    var activeOrderInitialFilter by remember { mutableStateOf("ALL") }
     var activeOpsInitialTab by remember { mutableStateOf("USERS") }
 
     // Lắng nghe Deep-Link khi Admin bấm vào Thông báo màn hình (FCM)
@@ -87,6 +88,7 @@ fun AdminDashboardScreen(
     var totalOrdersCount by remember { mutableStateOf(0) }
     var todayOrdersCount by remember { mutableStateOf(0) }
     var pendingOrdersCount by remember { mutableStateOf(0) }
+    var pendingRefundCount by remember { mutableStateOf(0) }
     var cancelledOrdersCount by remember { mutableStateOf(0) }
     var confirmedRevenue by remember { mutableStateOf(0.0) }
     var totalOrderValue by remember { mutableStateOf(0.0) }
@@ -118,18 +120,21 @@ fun AdminDashboardScreen(
             totalOrdersCount = orders.size
             todayOrdersCount = orders.count { it.createdAt.toDate().time >= startOfToday }
             cancelledOrdersCount = orders.count { it.orderStatus.uppercase() == "CANCELLED" }
+            pendingRefundCount = orders.count { it.paymentStatus.uppercase() == "REFUND_PENDING" }
             pendingOrdersCount = orders.count {
                 it.orderStatus.uppercase() in setOf("PENDING", "AWAITING_PAYMENT")
             }
 
             // Quy tắc tính doanh thu chuẩn:
-            // - Không tính đơn CANCELLED
-            // - Doanh thu thực nhận chỉ tính đơn đã thanh toán (SUCCESS/PAID) hoặc đã giao thành công (DELIVERED/COMPLETED)
-            val nonCancelledOrders = orders.filter { it.orderStatus.uppercase() != "CANCELLED" }
+            // - Không tính đơn CANCELLED hoặc RETURNED (đã hoàn tiền)
+            // - Doanh thu thực nhận chỉ tính đơn đã thanh toán (SUCCESS/PAID) hoặc đã giao thành công (DELIVERED/COMPLETED/EXCHANGED)
+            val nonCancelledOrders = orders.filter {
+                it.orderStatus.uppercase() !in setOf("CANCELLED", "RETURNED")
+            }
             totalOrderValue = nonCancelledOrders.sumOf { it.totalAmount }
             confirmedRevenue = nonCancelledOrders.filter { o ->
                 o.paymentStatus.uppercase() in setOf("SUCCESS", "PAID") ||
-                        o.orderStatus.uppercase() in setOf("DELIVERED", "COMPLETED")
+                        o.orderStatus.uppercase() in setOf("DELIVERED", "COMPLETED", "EXCHANGED")
             }.sumOf { it.totalAmount }
 
             val allProds = ProductRepository().getAllProductsForAdmin().getOrDefault(emptyList())
@@ -153,7 +158,13 @@ fun AdminDashboardScreen(
             return
         }
         "ORDER" -> {
-            AdminOrderManagementScreen(onBackClick = { activeSubScreen = null })
+            AdminOrderManagementScreen(
+                initialFilter = activeOrderInitialFilter,
+                onBackClick = {
+                    activeSubScreen = null
+                    activeOrderInitialFilter = "ALL"
+                }
+            )
             return
         }
         "NOTIFICATION" -> {
@@ -173,6 +184,7 @@ fun AdminDashboardScreen(
         "OPS" -> {
             AdminCustomerOpsScreen(
                 adminUid = user.userId,
+                currentUserRole = user.role.ifBlank { "ADMIN" },
                 initialTab = activeOpsInitialTab,
                 onBackClick = {
                     activeSubScreen = null
@@ -327,12 +339,52 @@ fun AdminDashboardScreen(
                     AdminStatCard(
                         title = "Đơn chờ xử lý / QR",
                         value = if (isLoadingStats) "..." else "$pendingOrdersCount đơn",
-                        subtitle = "Đổi/Trả chờ duyệt: $pendingReturnCount",
+                        subtitle = "Chờ hoàn tiền: $pendingRefundCount • Đổi/Trả: $pendingReturnCount",
                         accentColor = Color(0xFFE53935),
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { activeSubScreen = "ORDER" }
+                            .clickable {
+                                activeOrderInitialFilter = if (pendingRefundCount > 0 && pendingOrdersCount == 0) "REFUND_PENDING" else "ALL"
+                                activeSubScreen = "ORDER"
+                            }
                     )
+                }
+            }
+
+            if (!isLoadingStats && pendingRefundCount > 0) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFFFF7ED),
+                        border = BorderStroke(1.dp, Color(0xFFFDBA74)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                activeOrderInitialFilter = "REFUND_PENDING"
+                                activeSubScreen = "ORDER"
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "⚠️ Có $pendingRefundCount đơn hủy VietQR đang chờ hoàn tiền",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.5.sp,
+                                    color = Color(0xFFC2410C)
+                                )
+                                Text(
+                                    text = "Chạm để mở tab Chờ hoàn tiền, kiểm tra STK khách hàng và xác nhận chứng từ hoàn trả.",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF9A3412)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

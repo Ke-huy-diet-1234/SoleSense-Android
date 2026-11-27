@@ -122,6 +122,7 @@ fun SupportDashboardScreen(
     if (showCustomerOpsSubScreen) {
         AdminCustomerOpsScreen(
             adminUid = user.userId,
+            currentUserRole = user.role.ifBlank { "SUPPORT" },
             initialTab = opsInitialTab,
             onBackClick = { showCustomerOpsSubScreen = false }
         )

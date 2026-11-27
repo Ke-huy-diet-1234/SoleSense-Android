@@ -5,6 +5,7 @@ import com.example.solesense.model.catalog.Variant
 import com.example.solesense.model.order.Order
 import com.example.solesense.model.order.OrderItem
 import com.example.solesense.model.order.Payment
+import com.example.solesense.model.support.ReturnRequest
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -13,13 +14,242 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 import kotlin.random.Random
 
 data class CreatedOrderResult(
     val order: Order,
     val payment: Payment?
 )
+
+data class CancelOrderOutcome(
+    val orderStatus: String,
+    val orderPaymentStatus: String,
+    val paymentDocStatus: String,
+    val refundAmount: Double,
+    val shouldSetCompletedAt: Boolean
+)
+
+/**
+ * Tập hợp các quy tắc nghiệp vụ thuần Kotlin (Pure Business Rules) cho Đơn hàng, Hoàn tiền VietQR,
+ * Vòng đời Đổi/Trả hàng và Phân quyền RBAC — không phụ thuộc Android/Firebase runtime để kiểm thử JUnit trực tiếp.
+ */
+object OrderFlowRules {
+    val NORMAL_ACTIVE_ORDER_STATUSES = setOf(
+        "AWAITING_PAYMENT",
+        "PENDING",
+        "CONFIRMED",
+        "PACKING",
+        "SHIPPING",
+        "IN_DELIVERY"
+    )
+
+    val ACTIVE_RETURN_ORDER_STATUSES = setOf(
+        "RETURN_REQUESTED",
+        "RETURN_APPROVED",
+        "RETURN_PROCESSING",
+        "EXCHANGE_SHIPPING"
+    )
+
+    val ACTIVE_RETURN_REQUEST_STATUSES = setOf(
+        "PENDING",
+        "APPROVED",
+        "ITEM_RECEIVED",
+        "EXCHANGE_SHIPPING"
+    )
+
+    val TERMINAL_ORDER_STATUSES = setOf(
+        "DELIVERED",
+        "COMPLETED",
+        "EXCHANGED",
+        "RETURNED",
+        "CANCELLED"
+    )
+
+    /**
+     * Phân loại đơn hàng thuộc Tab "Đang xử lý" (ACTIVE):
+     * 1. Đơn đang xử lý / vận chuyển thông thường
+     * 2. Đơn đang có yêu cầu Đổi / Trả hàng chưa kết thúc (trên Order hoặc ReturnRequest đối chiếu)
+     * 3. Đơn VietQR đã thanh toán bị hủy nhưng đang chờ Admin hoàn tiền (CANCELLED + REFUND_PENDING)
+     */
+    fun isOrderInActiveTab(order: Order, returnRequest: ReturnRequest? = null): Boolean {
+        val statusUpper = order.orderStatus.trim().uppercase()
+        val paymentUpper = order.paymentStatus.trim().uppercase()
+        val orderReturnUpper = order.returnStatus?.trim()?.uppercase().orEmpty()
+        val reqStatusUpper = returnRequest?.status?.trim()?.uppercase().orEmpty()
+
+        if (statusUpper in NORMAL_ACTIVE_ORDER_STATUSES) return true
+        if (statusUpper in ACTIVE_RETURN_ORDER_STATUSES) return true
+        if (orderReturnUpper in ACTIVE_RETURN_REQUEST_STATUSES) return true
+        if (reqStatusUpper in ACTIVE_RETURN_REQUEST_STATUSES) return true
+        if (statusUpper == "CANCELLED" && paymentUpper == "REFUND_PENDING") return true
+
+        return false
+    }
+
+    /**
+     * Phân loại đơn hàng thuộc Tab "Hoàn thành" (COMPLETED):
+     * Loại trừ hoàn toàn các đơn đang ở Tab ACTIVE để không bao giờ trùng lặp hoặc thất lạc đơn.
+     */
+    fun isOrderInCompletedTab(order: Order, returnRequest: ReturnRequest? = null): Boolean {
+        if (isOrderInActiveTab(order, returnRequest)) return false
+        return order.orderStatus.trim().uppercase() in TERMINAL_ORDER_STATUSES
+    }
+
+    /**
+     * Điều kiện cho phép hiển thị nút "Yêu cầu Đổi size / Trả hàng":
+     * Chỉ cho phép khi đơn ở trạng thái DELIVERED / COMPLETED VÀ chưa từng tồn tại bất kỳ yêu cầu Đổi/Trả nào
+     * (kể cả PENDING, APPROVED, ITEM_RECEIVED, EXCHANGE_SHIPPING, COMPLETED hoặc REJECTED để chống spam).
+     */
+    fun canSubmitReturnRequest(order: Order, returnRequest: ReturnRequest? = null): Boolean {
+        val statusUpper = order.orderStatus.trim().uppercase()
+        if (statusUpper !in setOf("DELIVERED", "COMPLETED")) return false
+        if (returnRequest != null) return false
+        if (!order.activeReturnId.isNullOrBlank()) return false
+        if (!order.returnStatus.isNullOrBlank()) return false
+        return true
+    }
+
+    /**
+     * Kiểm tra điều kiện hủy đơn:
+     * - Khách hàng: PENDING, AWAITING_PAYMENT, CONFIRMED (trước khi đóng gói/giao hàng)
+     * - Admin: tối đa tới PACKING (trước khi bàn giao vận chuyển SHIPPING)
+     */
+    fun canCancelOrder(orderStatus: String, isAdminOverride: Boolean): Boolean {
+        val st = orderStatus.trim().uppercase()
+        val allowed = if (isAdminOverride) {
+            setOf("PENDING", "AWAITING_PAYMENT", "CONFIRMED", "PACKING")
+        } else {
+            setOf("PENDING", "AWAITING_PAYMENT", "CONFIRMED")
+        }
+        return st in allowed
+    }
+
+    /**
+     * Xác định đơn hủy đã thu tiền thật hay chưa (cần chuyển sang REFUND_PENDING thay vì kết thúc ngay).
+     */
+    fun isPaidOrderRequiringRefundOnCancel(
+        paymentMethod: String,
+        paymentStatus: String,
+        paymentDocStatus: String? = null
+    ): Boolean {
+        val paidSet = setOf("SUCCESS", "PAID")
+        val pStat = paymentStatus.trim().uppercase()
+        val docStat = paymentDocStatus?.trim()?.uppercase().orEmpty()
+        return pStat in paidSet || (paymentMethod.trim().uppercase() == "QR_CODE" && docStat in paidSet)
+    }
+
+    /**
+     * Kết quả chuyển trạng thái nguyên tử khi hủy đơn hàng (tách biệt rõ QR chưa thanh toán vs QR đã thanh toán).
+     */
+    fun resolveCancelOutcome(
+        paymentMethod: String,
+        paymentStatus: String,
+        totalAmount: Double,
+        paymentDocStatus: String? = null
+    ): CancelOrderOutcome {
+        return if (isPaidOrderRequiringRefundOnCancel(paymentMethod, paymentStatus, paymentDocStatus)) {
+            CancelOrderOutcome(
+                orderStatus = "CANCELLED",
+                orderPaymentStatus = "REFUND_PENDING",
+                paymentDocStatus = "REFUND_PENDING",
+                refundAmount = totalAmount.coerceAtLeast(0.0),
+                shouldSetCompletedAt = false
+            )
+        } else {
+            CancelOrderOutcome(
+                orderStatus = "CANCELLED",
+                orderPaymentStatus = "CANCELLED",
+                paymentDocStatus = "CANCELLED",
+                refundAmount = 0.0,
+                shouldSetCompletedAt = true
+            )
+        }
+    }
+
+    // --- RBAC Rules ---
+    fun canManageUsers(role: String?): Boolean = role?.trim()?.uppercase() == "ADMIN"
+
+    fun canConfirmFinancialRefund(role: String?): Boolean = role?.trim()?.uppercase() == "ADMIN"
+
+    fun canHandleReturnOps(role: String?): Boolean =
+        role?.trim()?.uppercase() in setOf("ADMIN", "SUPPORT")
+
+    fun canChangeUserRole(
+        actorRole: String?,
+        actorUid: String,
+        targetUid: String,
+        targetNewRole: String
+    ): Boolean {
+        if (!canManageUsers(actorRole)) return false
+        if (actorUid.isBlank() || targetUid.isBlank()) return false
+        val normalizedTargetRole = targetNewRole.trim().uppercase()
+        if (normalizedTargetRole !in setOf("CUSTOMER", "SUPPORT", "ADMIN")) return false
+        // Admin tuyệt đối không được tự hạ quyền chính mình
+        if (actorUid == targetUid && normalizedTargetRole != "ADMIN") return false
+        return true
+    }
+
+    fun canToggleUserLock(
+        actorRole: String?,
+        actorUid: String,
+        targetUid: String
+    ): Boolean {
+        if (!canManageUsers(actorRole)) return false
+        if (actorUid.isBlank() || targetUid.isBlank()) return false
+        // Admin tuyệt đối không được tự khóa tài khoản của chính mình
+        return actorUid != targetUid
+    }
+
+    fun resolveSafeCustomerOpsTab(role: String?, requestedTab: String): String {
+        val req = requestedTab.trim().uppercase()
+        return if (canManageUsers(role)) {
+            if (req in setOf("USERS", "REVIEWS", "RETURNS")) req else "USERS"
+        } else {
+            if (req in setOf("REVIEWS", "RETURNS")) req else "RETURNS"
+        }
+    }
+
+    // --- Phân loại Đơn lẻ vs Đơn gộp & Ngày hoàn tất ---
+    fun isGroupOrder(items: List<OrderItem>): Boolean = items.size > 1
+
+    fun matchesCompletedBundleFilter(items: List<OrderItem>, filterCode: String): Boolean {
+        return when (filterCode.trim().uppercase()) {
+            "SINGLE" -> !isGroupOrder(items)
+            "GROUP" -> isGroupOrder(items)
+            else -> true
+        }
+    }
+
+    fun getOrderBundleBadgeText(items: List<OrderItem>): String {
+        return if (isGroupOrder(items)) {
+            "Đơn gộp (${items.size} sản phẩm)"
+        } else {
+            "Đơn lẻ"
+        }
+    }
+
+    fun formatDateDdMmYyyy(date: Date): String {
+        val sdf = SimpleDateFormat("dd/MM/yyyy", Locale("vi", "VN"))
+        return sdf.format(date)
+    }
+
+    fun formatCompletedOrderDateLabel(order: Order): String {
+        val effectiveDate = (order.completedAt ?: order.refundedAt ?: order.updatedAt).toDate()
+        val dateText = formatDateDdMmYyyy(effectiveDate)
+        val st = order.orderStatus.trim().uppercase()
+        val pay = order.paymentStatus.trim().uppercase()
+        return when {
+            st == "RETURNED" -> "Đã hoàn tiền: $dateText"
+            st == "EXCHANGED" -> "Đã đổi hàng: $dateText"
+            st == "CANCELLED" && pay == "REFUNDED" -> "Đã hoàn tiền: $dateText"
+            st == "CANCELLED" -> "Đã hủy: $dateText"
+            else -> "Hoàn thành: $dateText"
+        }
+    }
+}
 
 /**
  * Repository chịu trách nhiệm quản lý toàn bộ vòng đời Đơn hàng (Order), Thanh toán VietQR (Payment)
@@ -632,6 +862,7 @@ class OrderRepository {
                         "paymentStatus" to "FAILED",
                         "orderStatus" to "CANCELLED",
                         "cancelReason" to reason,
+                        "completedAt" to now,
                         "updatedAt" to now
                     )
                 )
@@ -695,7 +926,11 @@ class OrderRepository {
     }
 
     /**
-     * Khách hàng hoặc Admin hủy đơn hàng -> Hoàn kho biến thể + Product cha + Hoàn lượt Voucher + Ghi InventoryLog
+     * Khách hàng hoặc Admin hủy đơn hàng -> Hoàn kho biến thể + Product cha + Hoàn lượt Voucher + Ghi InventoryLog.
+     * Phân tách nguyên tử giữa:
+     * - Đơn chưa thanh toán (COD / QR chưa chuyển khoản): CANCELLED + completedAt = now (kết thúc ngay).
+     * - Đơn VietQR đã thanh toán (SUCCESS / PAID): CANCELLED + paymentStatus = REFUND_PENDING, payments.status = REFUND_PENDING,
+     *   refundAmount = totalAmount, completedAt = null (giữ ở Đang xử lý chờ ADMIN hoàn tiền).
      */
     suspend fun cancelUserPendingOrder(
         orderId: String,
@@ -705,30 +940,66 @@ class OrderRepository {
     ): Result<Unit> {
         val userId = getCurrentUserId()
         return try {
+            val effectiveItems = if (items.isNotEmpty()) {
+                items
+            } else {
+                db.collection("orders")
+                    .document(orderId)
+                    .collection("items")
+                    .get()
+                    .await()
+                    .toObjects(OrderItem::class.java)
+            }
+
+            // Tìm trước document Payment (nếu là đơn QR_CODE) bên ngoài Transaction để đọc & cập nhật nguyên tử bên trong Transaction.
+            // Lưu ý Firestore Security Rules: Khách hàng (!isAdminOverride) phải lọc theo userId == request.auth.uid để không bị PERMISSION_DENIED.
+            val paymentDoc = try {
+                if (!isAdminOverride && userId.isNotBlank()) {
+                    db.collection("payments")
+                        .whereEqualTo("userId", userId)
+                        .get()
+                        .await()
+                        .documents
+                        .firstOrNull { it.getString("orderId") == orderId }
+                } else {
+                    db.collection("payments")
+                        .whereEqualTo("orderId", orderId)
+                        .get()
+                        .await()
+                        .documents
+                        .firstOrNull()
+                }
+            } catch (_: Exception) {
+                null
+            }
+
             db.runTransaction { transaction ->
                 val now = Timestamp.now()
                 val orderRef = db.collection("orders").document(orderId)
                 val orderSnap = transaction.get(orderRef)
+                if (!orderSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy đơn hàng cần hủy!")
+                }
                 val currentStatus = (orderSnap.getString("orderStatus") ?: "").uppercase()
                 if (currentStatus == "CANCELLED") {
                     return@runTransaction
                 }
-                val allowedStatuses = if (isAdminOverride) {
-                    setOf("PENDING", "AWAITING_PAYMENT", "CONFIRMED", "PACKING", "SHIPPING", "IN_DELIVERY")
-                } else {
-                    setOf("PENDING", "AWAITING_PAYMENT", "CONFIRMED")
-                }
-                if (currentStatus !in allowedStatuses) {
+                if (!OrderFlowRules.canCancelOrder(currentStatus, isAdminOverride)) {
                     throw IllegalStateException("Đơn hàng đã chuyển sang trạng thái giao hàng, không thể hủy trực tiếp!")
                 }
 
+                val paymentRef = paymentDoc?.reference
+                val paymentSnap = paymentRef?.let { transaction.get(it) }
+
                 val paymentMethod = orderSnap.getString("paymentMethod") ?: "COD"
                 val paymentStatus = orderSnap.getString("paymentStatus") ?: "PENDING"
+                val paymentDocStatus = paymentSnap?.getString("status")
+                val totalAmount = orderSnap.getDouble("totalAmount") ?: 0.0
                 val voucherId = orderSnap.getString("voucherId")
                 val voucherRef = if (!voucherId.isNullOrBlank()) db.collection("vouchers").document(voucherId) else null
                 val vSnap = voucherRef?.let { transaction.get(it) }
 
-                val variantSnaps = items.map { item ->
+                val variantSnaps = effectiveItems.map { item ->
                     val ref = db.collection("products")
                         .document(item.productId)
                         .collection("variants")
@@ -736,12 +1007,21 @@ class OrderRepository {
                     Triple(item, ref, transaction.get(ref))
                 }
 
-                val distinctProductIds = items.map { it.productId }.filter { it.isNotBlank() }.distinct()
+                val distinctProductIds = effectiveItems.map { it.productId }.filter { it.isNotBlank() }.distinct()
                 val productSnapshots = distinctProductIds.associateWith { pid ->
                     val pRef = db.collection("products").document(pid)
                     Pair(pRef, transaction.get(pRef))
                 }
 
+                val cancelOutcome = OrderFlowRules.resolveCancelOutcome(
+                    paymentMethod = paymentMethod,
+                    paymentStatus = paymentStatus,
+                    totalAmount = totalAmount,
+                    paymentDocStatus = paymentDocStatus
+                )
+                val wasPaid = cancelOutcome.orderPaymentStatus == "REFUND_PENDING"
+
+                // WRITE PHASE: Hoàn tồn kho biến thể & ghi InventoryLog
                 variantSnaps.forEach { (item, ref, snap) ->
                     if (snap.exists()) {
                         val currentStock = snap.getLong("stock")?.toInt() ?: 0
@@ -774,7 +1054,7 @@ class OrderRepository {
                     }
                 }
 
-                val qtyByProduct = items.groupBy { it.productId }.mapValues { entry -> entry.value.sumOf { it.quantity } }
+                val qtyByProduct = effectiveItems.groupBy { it.productId }.mapValues { entry -> entry.value.sumOf { it.quantity } }
                 qtyByProduct.forEach { (pid, totalReturnedQty) ->
                     val pair = productSnapshots[pid]
                     if (pair != null && pair.second.exists()) {
@@ -802,14 +1082,13 @@ class OrderRepository {
 
                 // Hoàn lại lượt giữ hoặc lượt dùng của voucher khi đơn bị hủy
                 if (voucherRef != null && vSnap != null && vSnap.exists()) {
-                    if (paymentMethod == "QR_CODE" && paymentStatus != "SUCCESS" && paymentStatus != "PAID") {
+                    if (paymentMethod == "QR_CODE" && !wasPaid) {
                         val reserved = (vSnap.getLong("reservedCount")?.toInt() ?: 1) - 1
                         transaction.update(voucherRef, "reservedCount", reserved.coerceAtLeast(0))
                     } else {
                         val used = (vSnap.getLong("usedCount")?.toInt() ?: 1) - 1
                         transaction.update(voucherRef, "usedCount", used.coerceAtLeast(0))
                     }
-                    // Xóa bản ghi lịch sử dùng voucher của đơn bị hủy để trả lại hạn mức cá nhân (perUserLimit) cho khách
                     val orderOwnerId = orderSnap.getString("userId") ?: userId
                     if (orderOwnerId.isNotBlank() && !voucherId.isNullOrBlank()) {
                         val usageDocRef = db.collection("users")
@@ -820,21 +1099,166 @@ class OrderRepository {
                     }
                 }
 
-                val newPaymentStatus = if (paymentStatus == "SUCCESS" || paymentStatus == "PAID") {
-                    "REFUND_PENDING"
-                } else {
-                    "CANCELLED"
+                if (paymentRef != null && paymentSnap != null && paymentSnap.exists()) {
+                    transaction.update(
+                        paymentRef,
+                        mapOf(
+                            "status" to cancelOutcome.paymentDocStatus,
+                            "updatedAt" to now
+                        )
+                    )
                 }
 
                 transaction.update(
                     orderRef,
                     mapOf(
-                        "orderStatus" to "CANCELLED",
-                        "paymentStatus" to newPaymentStatus,
+                        "orderStatus" to cancelOutcome.orderStatus,
+                        "paymentStatus" to cancelOutcome.orderPaymentStatus,
                         "cancelReason" to reason,
+                        "refundAmount" to cancelOutcome.refundAmount,
+                        "completedAt" to if (cancelOutcome.shouldSetCompletedAt) now else null,
                         "updatedAt" to now
                     )
                 )
+            }.await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Khách hàng cung cấp / cập nhật thông tin tài khoản ngân hàng nhận hoàn tiền cho đơn REFUND_PENDING
+     */
+    suspend fun submitCustomerRefundBankInfo(
+        orderId: String,
+        bankName: String,
+        accountNumber: String,
+        accountHolder: String
+    ): Result<Unit> {
+        val cleanBank = bankName.trim()
+        val cleanAccNo = accountNumber.trim()
+        val cleanHolder = accountHolder.trim().uppercase()
+        if (orderId.isBlank() || cleanBank.isBlank() || cleanAccNo.isBlank() || cleanHolder.isBlank()) {
+            return Result.failure(IllegalArgumentException("Vui lòng nhập đầy đủ Tên ngân hàng, Số tài khoản và Chủ tài khoản!"))
+        }
+        return try {
+            db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val orderRef = db.collection("orders").document(orderId)
+                val orderSnap = transaction.get(orderRef)
+                if (!orderSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy đơn hàng!")
+                }
+                val activeRetId = orderSnap.getString("activeReturnId")
+                val retRef = if (!activeRetId.isNullOrBlank()) {
+                    db.collection("returnRequests").document(activeRetId)
+                } else null
+                val retSnap = retRef?.let { transaction.get(it) }
+
+                transaction.update(
+                    orderRef,
+                    mapOf(
+                        "refundBankName" to cleanBank,
+                        "refundAccountNumber" to cleanAccNo,
+                        "refundAccountHolder" to cleanHolder,
+                        "updatedAt" to now
+                    )
+                )
+
+                if (retRef != null && retSnap != null && retSnap.exists()) {
+                    transaction.update(
+                        retRef,
+                        mapOf(
+                            "refundBankName" to cleanBank,
+                            "refundAccountNumber" to cleanAccNo,
+                            "refundAccountHolder" to cleanHolder,
+                            "updatedAt" to now
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * ADMIN xác nhận đã chuyển khoản hoàn tiền cho đơn hủy QR (REFUND_PENDING -> REFUNDED):
+     * Cập nhật nguyên tử cả orders/{orderId} và payments/{paymentId}, đính kèm mã giao dịch và ảnh chứng từ Cloudinary (nếu có).
+     */
+    suspend fun adminConfirmOrderRefund(
+        orderId: String,
+        adminUid: String,
+        transactionRef: String,
+        proofImageUrl: String?
+    ): Result<Unit> {
+        val currentRole = com.example.solesense.utils.UserSessionManager.currentUser.value?.role
+        if (currentRole != null && !OrderFlowRules.canConfirmFinancialRefund(currentRole)) {
+            return Result.failure(SecurityException("Chỉ Quản trị viên (ADMIN) mới có quyền xác nhận hoàn tiền tài chính!"))
+        }
+        val cleanTxRef = transactionRef.trim()
+        if (orderId.isBlank() || cleanTxRef.isBlank()) {
+            return Result.failure(IllegalArgumentException("Vui lòng nhập Mã giao dịch chuyển khoản hoàn tiền!"))
+        }
+        val cleanProof = proofImageUrl?.trim()?.ifBlank { null }
+
+        return try {
+            val paymentDoc = try {
+                db.collection("payments")
+                    .whereEqualTo("orderId", orderId)
+                    .get()
+                    .await()
+                    .documents
+                    .firstOrNull()
+            } catch (_: Exception) {
+                null
+            }
+
+            db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val orderRef = db.collection("orders").document(orderId)
+                val orderSnap = transaction.get(orderRef)
+                if (!orderSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy đơn hàng!")
+                }
+                val currentPayStatus = (orderSnap.getString("paymentStatus") ?: "").uppercase()
+                if (currentPayStatus != "REFUND_PENDING") {
+                    throw IllegalStateException("Đơn hàng không ở trạng thái Chờ hoàn tiền (hiện tại: $currentPayStatus)!")
+                }
+
+                val paymentRef = paymentDoc?.reference
+                val paymentSnap = paymentRef?.let { transaction.get(it) }
+
+                val refundAmt = (orderSnap.getDouble("refundAmount")?.takeIf { it > 0.0 })
+                    ?: (orderSnap.getDouble("totalAmount") ?: 0.0)
+
+                transaction.update(
+                    orderRef,
+                    mapOf(
+                        "paymentStatus" to "REFUNDED",
+                        "refundAmount" to refundAmt,
+                        "refundTransactionRef" to cleanTxRef,
+                        "refundProofUrl" to cleanProof,
+                        "refundedAt" to now,
+                        "completedAt" to now,
+                        "updatedAt" to now
+                    )
+                )
+
+                if (paymentRef != null && paymentSnap != null && paymentSnap.exists()) {
+                    transaction.update(
+                        paymentRef,
+                        mapOf(
+                            "status" to "REFUNDED",
+                            "refundTransactionRef" to cleanTxRef,
+                            "refundProofUrl" to cleanProof,
+                            "refundedAt" to now,
+                            "updatedAt" to now
+                        )
+                    )
+                }
             }.await()
             Result.success(Unit)
         } catch (e: Exception) {
@@ -847,14 +1271,725 @@ class OrderRepository {
      */
     suspend fun updateOrderStatus(orderId: String, newStatus: String): Result<Unit> {
         return try {
+            val now = Timestamp.now()
             val updates = mutableMapOf<String, Any>(
                 "orderStatus" to newStatus,
-                "updatedAt" to Timestamp.now()
+                "updatedAt" to now
             )
-            if (newStatus in setOf("DELIVERED", "COMPLETED")) {
+            if (newStatus.uppercase() in setOf("DELIVERED", "COMPLETED")) {
                 updates["paymentStatus"] = "SUCCESS"
+                updates["completedAt"] = now
             }
             db.collection("orders").document(orderId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Lấy yêu cầu Đổi / Trả hàng gắn với một đơn hàng (nếu có).
+     * Lọc theo userId khi người gọi là Khách hàng để tuân thủ tuyệt đối Firestore Security Rules (không cần composite index).
+     */
+    suspend fun getReturnRequestForOrder(
+        orderId: String,
+        userId: String = getCurrentUserId()
+    ): Result<ReturnRequest?> {
+        if (orderId.isBlank()) return Result.success(null)
+        return try {
+            val currentRole = com.example.solesense.utils.UserSessionManager.currentUser.value?.role
+            val isStaffOrAdmin = OrderFlowRules.canHandleReturnOps(currentRole)
+            val docs = if (!isStaffOrAdmin && userId.isNotBlank()) {
+                db.collection("returnRequests")
+                    .whereEqualTo("userId", userId)
+                    .get()
+                    .await()
+                    .documents
+                    .filter { it.getString("orderId") == orderId }
+            } else {
+                db.collection("returnRequests")
+                    .whereEqualTo("orderId", orderId)
+                    .get()
+                    .await()
+                    .documents
+            }
+            val latest = docs.mapNotNull { doc ->
+                doc.toObject(ReturnRequest::class.java)?.copy(returnId = doc.id)
+            }.maxByOrNull { it.createdAt.seconds }
+            Result.success(latest)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Lấy toàn bộ danh sách yêu cầu Đổi / Trả của một người dùng để phân loại chính xác Tab Đang xử lý vs Hoàn thành
+     */
+    suspend fun getUserReturnRequests(userId: String = getCurrentUserId()): Result<List<ReturnRequest>> {
+        if (userId.isBlank()) return Result.success(emptyList())
+        return try {
+            val snap = db.collection("returnRequests")
+                .whereEqualTo("userId", userId)
+                .get()
+                .await()
+            val list = snap.documents.mapNotNull { doc ->
+                doc.toObject(ReturnRequest::class.java)?.copy(returnId = doc.id)
+            }.sortedByDescending { it.createdAt.seconds }
+            Result.success(list)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Khách hàng gửi yêu cầu Đổi size (EXCHANGE) hoặc Trả hàng hoàn tiền (RETURN) bằng Firestore Transaction:
+     * - Chặn tuyệt đối gửi trùng yêu cầu trên cùng 1 đơn hàng.
+     * - Tạo returnRequests/{id} đồng thời cập nhật orders/{orderId} sang RETURN_REQUESTED để chuyển ngay sang Tab Đang xử lý.
+     */
+    suspend fun submitReturnRequestWithTransaction(
+        order: Order,
+        item: OrderItem,
+        type: String,
+        reason: String,
+        description: String?,
+        imageUrls: List<String> = emptyList(),
+        requestedVariantId: String? = null,
+        requestedSize: String? = null,
+        refundBankName: String? = null,
+        refundAccountNumber: String? = null,
+        refundAccountHolder: String? = null
+    ): Result<ReturnRequest> {
+        val normType = type.trim().uppercase()
+        if (normType !in setOf("EXCHANGE", "RETURN")) {
+            return Result.failure(IllegalArgumentException("Loại yêu cầu không hợp lệ!"))
+        }
+        if (normType == "EXCHANGE" && requestedSize.isNullOrBlank()) {
+            return Result.failure(IllegalArgumentException("Vui lòng chọn kích cỡ (Size) còn hàng muốn đổi sang!"))
+        }
+        if (normType == "RETURN" && (
+                refundBankName.isNullOrBlank() ||
+                    refundAccountNumber.isNullOrBlank() ||
+                    refundAccountHolder.isNullOrBlank()
+                )
+        ) {
+            return Result.failure(IllegalArgumentException("Vui lòng nhập đầy đủ Tên ngân hàng, Số tài khoản và Chủ tài khoản nhận hoàn tiền!"))
+        }
+
+        return try {
+            val effectiveUid = order.userId.ifBlank { getCurrentUserId() }
+            if (effectiveUid.isBlank()) {
+                return Result.failure(IllegalStateException("Vui lòng đăng nhập để gửi yêu cầu Đổi/Trả!"))
+            }
+            val userReturnDocs = db.collection("returnRequests")
+                .whereEqualTo("userId", effectiveUid)
+                .get()
+                .await()
+                .documents
+            val hasDuplicateForOrder = userReturnDocs.any { it.getString("orderId") == order.orderId }
+            if (hasDuplicateForOrder) {
+                return Result.failure(IllegalStateException("Đơn hàng này đã có yêu cầu Đổi/Trả trước đó, không thể gửi trùng lặp!"))
+            }
+
+            val createdReq = db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val orderRef = db.collection("orders").document(order.orderId)
+                val orderSnap = transaction.get(orderRef)
+                if (!orderSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy đơn hàng!")
+                }
+                val liveOrder = orderSnap.toObject(Order::class.java)?.copy(orderId = orderSnap.id)
+                    ?: throw IllegalStateException("Không đọc được dữ liệu đơn hàng!")
+                if (!OrderFlowRules.canSubmitReturnRequest(liveOrder, null)) {
+                    throw IllegalStateException("Đơn hàng hiện không đủ điều kiện gửi yêu cầu Đổi/Trả mới!")
+                }
+
+                if (normType == "EXCHANGE" && !requestedVariantId.isNullOrBlank() && item.productId.isNotBlank()) {
+                    val reqVarRef = db.collection("products")
+                        .document(item.productId)
+                        .collection("variants")
+                        .document(requestedVariantId)
+                    val reqVarSnap = transaction.get(reqVarRef)
+                    val availStock = reqVarSnap.getLong("stock")?.toInt() ?: 0
+                    if (!reqVarSnap.exists() || availStock < item.quantity.coerceAtLeast(1)) {
+                        throw IllegalStateException("Size ${requestedSize.orEmpty()} vừa hết hàng trong kho, vui lòng chọn size khác!")
+                    }
+                }
+
+                val returnRef = db.collection("returnRequests").document()
+                val isReturn = normType == "RETURN"
+                val refundAmt = if (isReturn) liveOrder.totalAmount else 0.0
+                val cleanBank = refundBankName?.trim()?.ifBlank { null }
+                val cleanAccNo = refundAccountNumber?.trim()?.ifBlank { null }
+                val cleanHolder = refundAccountHolder?.trim()?.uppercase()?.ifBlank { null }
+
+                val reqObj = ReturnRequest(
+                    returnId = returnRef.id,
+                    orderId = order.orderId,
+                    orderCode = liveOrder.orderCode.ifBlank { order.orderCode },
+                    orderItemId = item.itemId,
+                    userId = liveOrder.userId.ifBlank { order.userId.ifBlank { getCurrentUserId() } },
+                    productId = item.productId,
+                    productName = item.productName,
+                    currentVariantId = item.variantId,
+                    requestedVariantId = if (!isReturn) requestedVariantId else null,
+                    itemQuantity = item.quantity.coerceAtLeast(1),
+                    type = normType,
+                    reason = reason.trim(),
+                    description = description?.trim()?.ifBlank { reason.trim() } ?: reason.trim(),
+                    imageUrls = imageUrls,
+                    currentSize = item.size,
+                    requestedSize = if (!isReturn) requestedSize?.trim() else null,
+                    refundAmount = refundAmt,
+                    refundBankName = if (isReturn) cleanBank else null,
+                    refundAccountNumber = if (isReturn) cleanAccNo else null,
+                    refundAccountHolder = if (isReturn) cleanHolder else null,
+                    restockedToInventory = false,
+                    status = "PENDING",
+                    createdAt = now,
+                    updatedAt = now
+                )
+
+                transaction.set(returnRef, reqObj)
+
+                val orderUpdates = mutableMapOf<String, Any?>(
+                    "orderStatus" to "RETURN_REQUESTED",
+                    "activeReturnId" to returnRef.id,
+                    "returnStatus" to "PENDING",
+                    "updatedAt" to now
+                )
+                if (isReturn) {
+                    orderUpdates["refundAmount"] = refundAmt
+                    orderUpdates["refundBankName"] = cleanBank
+                    orderUpdates["refundAccountNumber"] = cleanAccNo
+                    orderUpdates["refundAccountHolder"] = cleanHolder
+                }
+                transaction.update(orderRef, orderUpdates)
+
+                reqObj
+            }.await()
+
+            Result.success(createdReq)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Bước 1 (ADMIN / SUPPORT): Duyệt (APPROVED) hoặc Từ chối (REJECTED) yêu cầu Đổi/Trả hàng.
+     * - Nếu Từ chối: đơn hàng quay trở về trạng thái DELIVERED (Tab Hoàn thành) kèm lưu returnStatus = REJECTED để khóa gửi lại.
+     */
+    suspend fun reviewReturnRequestWithTransaction(
+        returnId: String,
+        orderId: String,
+        approve: Boolean,
+        adminNote: String,
+        staffId: String
+    ): Result<Unit> {
+        return try {
+            db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val retRef = db.collection("returnRequests").document(returnId)
+                val orderRef = if (orderId.isNotBlank()) db.collection("orders").document(orderId) else null
+
+                val retSnap = transaction.get(retRef)
+                if (!retSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy yêu cầu Đổi/Trả!")
+                }
+                val currentStatus = (retSnap.getString("status") ?: "PENDING").uppercase()
+                if (currentStatus != "PENDING") {
+                    throw IllegalStateException("Yêu cầu này đã được xử lý trước đó ($currentStatus)!")
+                }
+                val orderSnap = orderRef?.let { transaction.get(it) }
+
+                val nextRetStatus = if (approve) "APPROVED" else "REJECTED"
+                val cleanNote = adminNote.trim().ifBlank {
+                    if (approve) {
+                        "Đã duyệt yêu cầu đổi/trả hàng. Nhân viên vận chuyển sẽ liên hệ thu hồi sản phẩm."
+                    } else {
+                        "Yêu cầu chưa đủ điều kiện đổi/trả theo chính sách cửa hàng."
+                    }
+                }
+
+                transaction.update(
+                    retRef,
+                    mapOf(
+                        "status" to nextRetStatus,
+                        "adminNote" to cleanNote,
+                        "updatedAt" to now
+                    )
+                )
+
+                if (orderRef != null && orderSnap != null && orderSnap.exists()) {
+                    if (approve) {
+                        transaction.update(
+                            orderRef,
+                            mapOf(
+                                "orderStatus" to "RETURN_APPROVED",
+                                "returnStatus" to "APPROVED",
+                                "activeReturnId" to returnId,
+                                "updatedAt" to now
+                            )
+                        )
+                    } else {
+                        val existingCompletedAt = orderSnap.getTimestamp("completedAt") ?: now
+                        transaction.update(
+                            orderRef,
+                            mapOf(
+                                "orderStatus" to "DELIVERED",
+                                "returnStatus" to "REJECTED",
+                                "activeReturnId" to returnId,
+                                "completedAt" to existingCompletedAt,
+                                "updatedAt" to now
+                            )
+                        )
+                    }
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Bước 2 (ADMIN / SUPPORT): Xác nhận kho đã nhận hàng hoàn từ khách (APPROVED -> ITEM_RECEIVED).
+     * Nếu sản phẩm còn nguyên vẹn (`restockToInventory == true`), cộng lại tồn kho biến thể & Product cha + ghi InventoryLog (RETURN_RESTOCK).
+     */
+    suspend fun confirmReturnItemReceivedWithTransaction(
+        returnId: String,
+        orderId: String,
+        restockToInventory: Boolean,
+        staffId: String
+    ): Result<Unit> {
+        return try {
+            val fallbackItem = if (orderId.isNotBlank()) {
+                try {
+                    db.collection("orders").document(orderId).collection("items").get().await()
+                        .toObjects(OrderItem::class.java).firstOrNull()
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+
+            db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val retRef = db.collection("returnRequests").document(returnId)
+                val orderRef = if (orderId.isNotBlank()) db.collection("orders").document(orderId) else null
+
+                val retSnap = transaction.get(retRef)
+                if (!retSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy yêu cầu Đổi/Trả!")
+                }
+                val currentStatus = (retSnap.getString("status") ?: "").uppercase()
+                if (currentStatus != "APPROVED") {
+                    throw IllegalStateException("Chỉ có thể xác nhận nhận hàng kho khi yêu cầu đang ở trạng thái APPROVED!")
+                }
+                val orderSnap = orderRef?.let { transaction.get(it) }
+
+                val pid = retSnap.getString("productId")?.takeIf { it.isNotBlank() } ?: fallbackItem?.productId.orEmpty()
+                val vid = retSnap.getString("currentVariantId")?.takeIf { it.isNotBlank() } ?: fallbackItem?.variantId.orEmpty()
+                val qty = (retSnap.getLong("itemQuantity")?.toInt()?.takeIf { it > 0 })
+                    ?: fallbackItem?.quantity?.coerceAtLeast(1)
+                    ?: 1
+
+                val pRef = if (restockToInventory && pid.isNotBlank()) db.collection("products").document(pid) else null
+                val vRef = if (pRef != null && vid.isNotBlank()) pRef.collection("variants").document(vid) else null
+                val pSnap = pRef?.let { transaction.get(it) }
+                val vSnap = vRef?.let { transaction.get(it) }
+
+                var didRestock = false
+                if (restockToInventory && vRef != null && vSnap != null && vSnap.exists()) {
+                    val currentStock = vSnap.getLong("stock")?.toInt() ?: 0
+                    val currentSold = vSnap.getLong("soldCount")?.toInt() ?: 0
+                    val newStock = currentStock + qty
+                    transaction.update(
+                        vRef,
+                        mapOf(
+                            "stock" to newStock,
+                            "soldCount" to (currentSold - qty).coerceAtLeast(0),
+                            "status" to if (newStock > 0) "ACTIVE" else "OUT_OF_STOCK",
+                            "updatedAt" to now
+                        )
+                    )
+
+                    if (pRef != null && pSnap != null && pSnap.exists()) {
+                        val curTotal = pSnap.getLong("totalStockQuantity")?.toInt() ?: 0
+                        val curTotalSold = pSnap.getLong("totalSoldCount")?.toInt() ?: 0
+                        val curParentStatus = pSnap.getString("status") ?: "ACTIVE"
+                        val newTotal = curTotal + qty
+                        val newParentStatus = when {
+                            curParentStatus == "DISABLED" -> "DISABLED"
+                            newTotal > 0 -> "ACTIVE"
+                            else -> "OUT_OF_STOCK"
+                        }
+                        transaction.update(
+                            pRef,
+                            mapOf(
+                                "totalStockQuantity" to newTotal,
+                                "totalSoldCount" to (curTotalSold - qty).coerceAtLeast(0),
+                                "status" to newParentStatus,
+                                "updatedAt" to now
+                            )
+                        )
+                    }
+
+                    val logRef = db.collection("inventory_logs").document()
+                    val orderCodeLabel = retSnap.getString("orderCode")?.takeIf { it.isNotBlank() } ?: orderId.take(8)
+                    val log = InventoryLog(
+                        logId = logRef.id,
+                        variantId = vid,
+                        productId = pid,
+                        type = "RETURN_RESTOCK",
+                        quantity = qty,
+                        previousStock = currentStock,
+                        newStock = newStock,
+                        reason = "Nhập lại kho sản phẩm đổi/trả nguyên vẹn (Đơn #$orderCodeLabel)",
+                        createdBy = staffId.ifBlank { getCurrentUserId() },
+                        createdAt = now
+                    )
+                    transaction.set(logRef, log)
+                    didRestock = true
+                }
+
+                transaction.update(
+                    retRef,
+                    mapOf(
+                        "status" to "ITEM_RECEIVED",
+                        "restockedToInventory" to didRestock,
+                        "updatedAt" to now
+                    )
+                )
+
+                if (orderRef != null && orderSnap != null && orderSnap.exists()) {
+                    transaction.update(
+                        orderRef,
+                        mapOf(
+                            "orderStatus" to "RETURN_PROCESSING",
+                            "returnStatus" to "ITEM_RECEIVED",
+                            "updatedAt" to now
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Bước 3A (ADMIN / SUPPORT - Dành cho EXCHANGE): Xuất kho & Gửi sản phẩm size mới cho khách (ITEM_RECEIVED -> EXCHANGE_SHIPPING).
+     * Kiểm tra tồn kho biến thể đích >= số lượng đổi, trừ kho biến thể & Product cha, ghi InventoryLog (EXCHANGE_OUT).
+     */
+    suspend fun shipExchangeReplacementWithTransaction(
+        returnId: String,
+        orderId: String,
+        requestedVariantId: String?,
+        staffId: String
+    ): Result<Unit> {
+        return try {
+            val fallbackItem = if (orderId.isNotBlank()) {
+                try {
+                    db.collection("orders").document(orderId).collection("items").get().await()
+                        .toObjects(OrderItem::class.java).firstOrNull()
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+
+            // Hỗ trợ tự động dò variantId theo requestedSize nếu dữ liệu cũ chưa lưu requestedVariantId
+            var resolvedVarId = requestedVariantId?.trim().orEmpty()
+            var preloadedPid = fallbackItem?.productId.orEmpty()
+            if (resolvedVarId.isBlank() || preloadedPid.isBlank()) {
+                val preRetSnap = db.collection("returnRequests").document(returnId).get().await()
+                if (preloadedPid.isBlank()) {
+                    preloadedPid = preRetSnap.getString("productId").orEmpty()
+                }
+                if (resolvedVarId.isBlank()) {
+                    resolvedVarId = preRetSnap.getString("requestedVariantId").orEmpty()
+                }
+                val reqSize = preRetSnap.getString("requestedSize")?.trim().orEmpty()
+                if (resolvedVarId.isBlank() && preloadedPid.isNotBlank() && reqSize.isNotBlank()) {
+                    val variantsSnap = db.collection("products").document(preloadedPid).collection("variants").get().await()
+                    val variants = variantsSnap.documents.mapNotNull { d ->
+                        d.toObject(Variant::class.java)?.copy(variantId = d.id)
+                    }
+                    val preferredColor = fallbackItem?.color.orEmpty()
+                    val matched = variants.firstOrNull {
+                        it.size.equals(reqSize, ignoreCase = true) &&
+                            (preferredColor.isBlank() || it.color.equals(preferredColor, ignoreCase = true)) &&
+                            it.stock > 0 && it.status.uppercase() != "DISABLED"
+                    } ?: variants.firstOrNull {
+                        it.size.equals(reqSize, ignoreCase = true) && it.stock > 0 && it.status.uppercase() != "DISABLED"
+                    }
+                    if (matched != null) {
+                        resolvedVarId = matched.variantId
+                    }
+                }
+            }
+
+            db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val retRef = db.collection("returnRequests").document(returnId)
+                val orderRef = if (orderId.isNotBlank()) db.collection("orders").document(orderId) else null
+
+                val retSnap = transaction.get(retRef)
+                if (!retSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy yêu cầu Đổi size!")
+                }
+                val reqType = (retSnap.getString("type") ?: "").uppercase()
+                val currentStatus = (retSnap.getString("status") ?: "").uppercase()
+                if (reqType != "EXCHANGE" || currentStatus != "ITEM_RECEIVED") {
+                    throw IllegalStateException("Chỉ có thể xuất kho gửi bù khi yêu cầu Đổi size đang ở trạng thái Đã nhận hàng kho (ITEM_RECEIVED)!")
+                }
+                val orderSnap = orderRef?.let { transaction.get(it) }
+
+                val pid = retSnap.getString("productId")?.takeIf { it.isNotBlank() } ?: preloadedPid
+                val targetVarId = resolvedVarId.ifBlank { retSnap.getString("requestedVariantId").orEmpty() }
+                val qty = (retSnap.getLong("itemQuantity")?.toInt()?.takeIf { it > 0 })
+                    ?: fallbackItem?.quantity?.coerceAtLeast(1)
+                    ?: 1
+
+                if (pid.isBlank() || targetVarId.isBlank()) {
+                    throw IllegalStateException("Không tìm thấy biến thể Size ${retSnap.getString("requestedSize").orEmpty()} khả dụng trong kho để xuất đổi!")
+                }
+
+                val pRef = db.collection("products").document(pid)
+                val vRef = pRef.collection("variants").document(targetVarId)
+                val pSnap = transaction.get(pRef)
+                val vSnap = transaction.get(vRef)
+
+                if (!vSnap.exists()) {
+                    throw IllegalStateException("Biến thể sản phẩm đổi mới không tồn tại trong kho!")
+                }
+                val currentStock = vSnap.getLong("stock")?.toInt() ?: 0
+                val currentSold = vSnap.getLong("soldCount")?.toInt() ?: 0
+                if (currentStock < qty) {
+                    throw IllegalStateException("Tồn kho Size ${vSnap.getString("size").orEmpty()} hiện chỉ còn $currentStock đôi (cần $qty đôi)!")
+                }
+
+                val newStock = currentStock - qty
+                transaction.update(
+                    vRef,
+                    mapOf(
+                        "stock" to newStock,
+                        "soldCount" to (currentSold + qty),
+                        "status" to if (newStock > 0) "ACTIVE" else "OUT_OF_STOCK",
+                        "updatedAt" to now
+                    )
+                )
+
+                if (pSnap.exists()) {
+                    val curTotal = pSnap.getLong("totalStockQuantity")?.toInt() ?: 0
+                    val curTotalSold = pSnap.getLong("totalSoldCount")?.toInt() ?: 0
+                    val curParentStatus = pSnap.getString("status") ?: "ACTIVE"
+                    val newTotal = (curTotal - qty).coerceAtLeast(0)
+                    val newParentStatus = when {
+                        curParentStatus == "DISABLED" -> "DISABLED"
+                        newTotal <= 0 -> "OUT_OF_STOCK"
+                        else -> "ACTIVE"
+                    }
+                    transaction.update(
+                        pRef,
+                        mapOf(
+                            "totalStockQuantity" to newTotal,
+                            "totalSoldCount" to (curTotalSold + qty),
+                            "status" to newParentStatus,
+                            "updatedAt" to now
+                        )
+                    )
+                }
+
+                val logRef = db.collection("inventory_logs").document()
+                val orderCodeLabel = retSnap.getString("orderCode")?.takeIf { it.isNotBlank() } ?: orderId.take(8)
+                val log = InventoryLog(
+                    logId = logRef.id,
+                    variantId = targetVarId,
+                    productId = pid,
+                    type = "EXCHANGE_OUT",
+                    quantity = -qty,
+                    previousStock = currentStock,
+                    newStock = newStock,
+                    reason = "Xuất kho sản phẩm đổi mới Size ${vSnap.getString("size").orEmpty()} (Đơn #$orderCodeLabel)",
+                    createdBy = staffId.ifBlank { getCurrentUserId() },
+                    createdAt = now
+                )
+                transaction.set(logRef, log)
+
+                transaction.update(
+                    retRef,
+                    mapOf(
+                        "status" to "EXCHANGE_SHIPPING",
+                        "requestedVariantId" to targetVarId,
+                        "updatedAt" to now
+                    )
+                )
+
+                if (orderRef != null && orderSnap != null && orderSnap.exists()) {
+                    transaction.update(
+                        orderRef,
+                        mapOf(
+                            "orderStatus" to "EXCHANGE_SHIPPING",
+                            "returnStatus" to "EXCHANGE_SHIPPING",
+                            "updatedAt" to now
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Bước 4A (Khách hàng hoặc ADMIN / SUPPORT): Xác nhận đã nhận sản phẩm đổi mới -> Kết thúc quy trình Đổi size (EXCHANGED / COMPLETED).
+     */
+    suspend fun completeExchangeWithTransaction(
+        returnId: String,
+        orderId: String
+    ): Result<Unit> {
+        return try {
+            db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val retRef = db.collection("returnRequests").document(returnId)
+                val orderRef = if (orderId.isNotBlank()) db.collection("orders").document(orderId) else null
+
+                val retSnap = transaction.get(retRef)
+                if (!retSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy yêu cầu Đổi size!")
+                }
+                val currentStatus = (retSnap.getString("status") ?: "").uppercase()
+                if (currentStatus != "EXCHANGE_SHIPPING") {
+                    throw IllegalStateException("Yêu cầu Đổi size chưa ở trạng thái đang giao sản phẩm mới!")
+                }
+                val orderSnap = orderRef?.let { transaction.get(it) }
+
+                transaction.update(
+                    retRef,
+                    mapOf(
+                        "status" to "COMPLETED",
+                        "completedAt" to now,
+                        "updatedAt" to now
+                    )
+                )
+
+                if (orderRef != null && orderSnap != null && orderSnap.exists()) {
+                    transaction.update(
+                        orderRef,
+                        mapOf(
+                            "orderStatus" to "EXCHANGED",
+                            "returnStatus" to "COMPLETED",
+                            "completedAt" to now,
+                            "updatedAt" to now
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Bước 3B (CHỈ ADMIN - Dành cho RETURN): Xác nhận chuyển khoản hoàn tiền & hoàn tất Trả hàng (ITEM_RECEIVED -> COMPLETED / RETURNED).
+     */
+    suspend fun completeReturnRefundWithTransaction(
+        returnId: String,
+        orderId: String,
+        adminUid: String,
+        transactionRef: String,
+        proofImageUrl: String?
+    ): Result<Unit> {
+        val currentRole = com.example.solesense.utils.UserSessionManager.currentUser.value?.role
+        if (currentRole != null && !OrderFlowRules.canConfirmFinancialRefund(currentRole)) {
+            return Result.failure(SecurityException("Chỉ Quản trị viên (ADMIN) mới có quyền xác nhận hoàn tiền trả hàng!"))
+        }
+        val cleanTxRef = transactionRef.trim()
+        if (returnId.isBlank() || cleanTxRef.isBlank()) {
+            return Result.failure(IllegalArgumentException("Vui lòng nhập Mã giao dịch chuyển khoản hoàn tiền!"))
+        }
+        val cleanProof = proofImageUrl?.trim()?.ifBlank { null }
+
+        return try {
+            val paymentDoc = if (orderId.isNotBlank()) {
+                try {
+                    db.collection("payments")
+                        .whereEqualTo("orderId", orderId)
+                        .get()
+                        .await()
+                        .documents
+                        .firstOrNull()
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+
+            db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val retRef = db.collection("returnRequests").document(returnId)
+                val orderRef = if (orderId.isNotBlank()) db.collection("orders").document(orderId) else null
+                val paymentRef = paymentDoc?.reference
+
+                val retSnap = transaction.get(retRef)
+                if (!retSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy yêu cầu Trả hàng!")
+                }
+                val reqType = (retSnap.getString("type") ?: "").uppercase()
+                val currentStatus = (retSnap.getString("status") ?: "").uppercase()
+                if (reqType != "RETURN" || currentStatus != "ITEM_RECEIVED") {
+                    throw IllegalStateException("Chỉ có thể xác nhận hoàn tiền khi yêu cầu Trả hàng đã nhận hàng tại kho (ITEM_RECEIVED)!")
+                }
+
+                val orderSnap = orderRef?.let { transaction.get(it) }
+                val paymentSnap = paymentRef?.let { transaction.get(it) }
+
+                val refundAmt = (retSnap.getDouble("refundAmount")?.takeIf { it > 0.0 })
+                    ?: (orderSnap?.getDouble("totalAmount") ?: 0.0)
+
+                transaction.update(
+                    retRef,
+                    mapOf(
+                        "status" to "COMPLETED",
+                        "refundAmount" to refundAmt,
+                        "refundTransactionRef" to cleanTxRef,
+                        "refundProofUrl" to cleanProof,
+                        "completedAt" to now,
+                        "updatedAt" to now
+                    )
+                )
+
+                if (orderRef != null && orderSnap != null && orderSnap.exists()) {
+                    transaction.update(
+                        orderRef,
+                        mapOf(
+                            "orderStatus" to "RETURNED",
+                            "paymentStatus" to "REFUNDED",
+                            "returnStatus" to "COMPLETED",
+                            "refundAmount" to refundAmt,
+                            "refundTransactionRef" to cleanTxRef,
+                            "refundProofUrl" to cleanProof,
+                            "refundedAt" to now,
+                            "completedAt" to now,
+                            "updatedAt" to now
+                        )
+                    )
+                }
+
+                if (paymentRef != null && paymentSnap != null && paymentSnap.exists()) {
+                    transaction.update(
+                        paymentRef,
+                        mapOf(
+                            "status" to "REFUNDED",
+                            "refundTransactionRef" to cleanTxRef,
+                            "refundProofUrl" to cleanProof,
+                            "refundedAt" to now,
+                            "updatedAt" to now
+                        )
+                    )
+                }
+            }.await()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

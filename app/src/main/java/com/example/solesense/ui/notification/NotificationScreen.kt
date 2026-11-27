@@ -286,37 +286,63 @@ fun NotificationScreen(
                         NotificationCardItem(
                             notification = item,
                             onClick = {
-                                if (!item.isRead) {
-                                    notifications = notifications.map {
-                                        if (it.notificationId == item.notificationId) it.copy(isRead = true) else it
-                                    }
-                                    NotificationRepository.updateUnreadCount(notifications.count { !it.isRead })
-                                    scope.launch {
-                                        notificationRepository.markAsRead(item.notificationId)
-                                    }
-                                }
+                                val isOrderRelated = (
+                                    item.referenceType.equals("ORDER", ignoreCase = true) ||
+                                        item.type.equals("ORDER", ignoreCase = true) ||
+                                        item.type.equals("PAYMENT", ignoreCase = true) ||
+                                        item.category.uppercase().startsWith("RETURN")
+                                    ) && !item.referenceId.isNullOrBlank()
 
-                                // Điều hướng an toàn theo referenceType / type
-                                when {
-                                    (item.referenceType == "ORDER" || item.type == "ORDER" || item.type == "PAYMENT") && !item.referenceId.isNullOrBlank() -> {
-                                        scope.launch {
-                                            val orderCheck = orderRepository.getOrderDetailWithItems(item.referenceId)
-                                            if (orderCheck.isSuccess) {
-                                                onNavigateToOrder(item.referenceId)
+                                if (isOrderRelated) {
+                                    val targetOrderId = item.referenceId.orEmpty()
+                                    val hasUnreadForOrder = notifications.any {
+                                        !it.isRead && (it.referenceId == targetOrderId || it.notificationId == item.notificationId)
+                                    }
+                                    if (hasUnreadForOrder) {
+                                        notifications = notifications.map { n ->
+                                            if (n.referenceId == targetOrderId || n.notificationId == item.notificationId) {
+                                                n.copy(isRead = true)
                                             } else {
-                                                Toast.makeText(
-                                                    context,
-                                                    "Đơn hàng liên kết không còn tồn tại hoặc đã bị xóa",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
+                                                n
                                             }
                                         }
+                                        NotificationRepository.updateUnreadCount(notifications.count { !it.isRead })
                                     }
-                                    item.type == "SUPPORT" || item.referenceType == "SUPPORT" -> {
-                                        onNavigateToChat()
+                                    scope.launch {
+                                        if (userId.isNotBlank()) {
+                                            notificationRepository.markOrderNotificationsAsRead(userId, targetOrderId)
+                                        } else if (!item.isRead) {
+                                            notificationRepository.markAsRead(item.notificationId)
+                                        }
+                                        val orderCheck = orderRepository.getOrderDetailWithItems(targetOrderId)
+                                        if (orderCheck.isSuccess) {
+                                            onNavigateToOrder(targetOrderId)
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "Đơn hàng liên kết không còn tồn tại hoặc đã bị xóa",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     }
-                                    item.type == "PROMOTION" || item.referenceType == "VOUCHER" -> {
-                                        onNavigateToExplore()
+                                } else {
+                                    if (!item.isRead) {
+                                        notifications = notifications.map {
+                                            if (it.notificationId == item.notificationId) it.copy(isRead = true) else it
+                                        }
+                                        NotificationRepository.updateUnreadCount(notifications.count { !it.isRead })
+                                        scope.launch {
+                                            notificationRepository.markAsRead(item.notificationId)
+                                        }
+                                    }
+
+                                    when {
+                                        item.type == "SUPPORT" || item.referenceType == "SUPPORT" -> {
+                                            onNavigateToChat()
+                                        }
+                                        item.type == "PROMOTION" || item.referenceType == "VOUCHER" -> {
+                                            onNavigateToExplore()
+                                        }
                                     }
                                 }
                             }

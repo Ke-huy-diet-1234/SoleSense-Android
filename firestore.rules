@@ -22,13 +22,36 @@ service cloud.firestore {
       return isSignedIn() && getUserData().status != "BLOCKED";
     }
 
+    function isSupportOrderReturnUpdate() {
+      return isSignedIn()
+        && getUserData().role == "SUPPORT"
+        && getUserData().status != "BLOCKED"
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(["orderStatus", "returnStatus", "activeReturnId", "completedAt", "updatedAt"])
+        && request.resource.data.orderStatus in [
+             "DELIVERED",
+             "RETURN_REQUESTED",
+             "RETURN_APPROVED",
+             "RETURN_PROCESSING",
+             "EXCHANGE_SHIPPING",
+             "EXCHANGED"
+           ];
+    }
+
     // 1. Users & Subcollections (Addresses, VoucherUsages)
+    // SUPPORT tuyệt đối KHÔNG có quyền đọc danh sách user hay chỉnh sửa role/status tài khoản
     match /users/{userId} {
-      allow read: if isSignedIn() && (request.auth.uid == userId || isSupportOrAdmin());
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow create: if isSignedIn() && request.auth.uid == userId
                     && (!("role" in request.resource.data) || request.resource.data.role == "CUSTOMER");
-      // Khách hàng không được tự nâng quyền (role) hoặc tự mở khóa tài khoản (status)
-      allow update: if isAdmin() || (
+      // Chỉ ADMIN mới được đổi role/status của người dùng khác (không tự khóa/tự hạ quyền chính mình);
+      // người dùng chỉ được sửa thông tin cá nhân ngoài role & status.
+      allow update: if (
+        isAdmin() && (
+          request.auth.uid != userId ||
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(["role", "status"]))
+        )
+      ) || (
         isSignedIn() && request.auth.uid == userId &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(["role", "status"]))
       );
@@ -90,7 +113,15 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
       allow create: if isNotBlocked() && request.resource.data.userId == request.auth.uid;
-      allow update: if isAdmin() || (isNotBlocked() && resource.data.userId == request.auth.uid);
+      // Chỉ ADMIN mới có toàn quyền cập nhật tài chính hoàn tiền (paymentStatus = REFUNDED, refundedAt...);
+      // SUPPORT chỉ được cập nhật trạng thái xử lý đổi/trả hàng (không được động vào paymentStatus/refundedAt).
+      allow update: if isAdmin()
+        || isSupportOrderReturnUpdate()
+        || (
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && !(request.resource.data.paymentStatus == "REFUNDED" && resource.data.paymentStatus != "REFUNDED")
+        );
 
       match /items/{itemId} {
         allow read: if isSignedIn();
@@ -101,7 +132,13 @@ service cloud.firestore {
     match /payments/{paymentId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
       allow create: if isNotBlocked();
-      allow update: if isAdmin() || (isNotBlocked() && resource.data.userId == request.auth.uid);
+      // Chỉ ADMIN mới được xác nhận hoàn tiền (status = REFUNDED) trên bản ghi Payment
+      allow update: if isAdmin()
+        || (
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && !(request.resource.data.status == "REFUNDED" && resource.data.status != "REFUNDED")
+        );
     }
 
     match /inventory_logs/{logId} {
@@ -126,12 +163,41 @@ service cloud.firestore {
     match /returnRequests/{returnId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
       allow create: if isNotBlocked() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSupportOrAdmin();
+      // ADMIN toàn quyền (kể cả hoàn tiền RETURN -> COMPLETED);
+      // SUPPORT được duyệt/từ chối, nhận hàng kho, xuất kho & hoàn tất ĐỔI SIZE (EXCHANGE), nhưng KHÔNG được xác nhận hoàn tiền RETURN;
+      // Khách hàng được xác nhận đã nhận sản phẩm đổi mới (EXCHANGE_SHIPPING -> COMPLETED)
+      // hoặc cập nhật thông tin tài khoản ngân hàng nhận hoàn trên yêu cầu RETURN đang mở.
+      allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && getUserData().role == "SUPPORT"
+          && getUserData().status != "BLOCKED"
+          && !request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(["refundTransactionRef", "refundProofUrl"])
+          && !(resource.data.type == "RETURN" && request.resource.data.status == "COMPLETED")
+        )
+        || (
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && resource.data.type == "EXCHANGE"
+          && resource.data.status == "EXCHANGE_SHIPPING"
+          && request.resource.data.status == "COMPLETED"
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(["status", "completedAt", "updatedAt"])
+        )
+        || (
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && resource.data.type == "RETURN"
+          && !(resource.data.status in ["COMPLETED", "REJECTED"])
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(["refundBankName", "refundAccountNumber", "refundAccountHolder", "updatedAt"])
+        );
     }
 
     // 7. Notifications & Campaigns
     match /notifications/{notificationId} {
-      allow read, update: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow read, update: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
       allow create: if isSignedIn();
     }
 

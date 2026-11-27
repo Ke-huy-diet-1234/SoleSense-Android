@@ -188,6 +188,50 @@ class NotificationRepository {
     }
 
     /**
+     * Đánh dấu ĐÃ ĐỌC đồng loạt toàn bộ thông báo chưa đọc liên quan tới cùng một đơn hàng (`referenceId == orderId`)
+     * bao gồm ORDER, PAYMENT và RETURN bằng Firestore WriteBatch.
+     */
+    suspend fun markOrderNotificationsAsRead(userId: String, orderId: String): Result<Int> {
+        if (userId.isBlank() || orderId.isBlank()) return Result.success(0)
+        return try {
+            val snap = db.collection("notifications")
+                .whereEqualTo("userId", userId)
+                .get()
+                .await()
+            val now = Timestamp.now()
+            val batch = db.batch()
+            var updatedCount = 0
+            var remainingUnread = 0
+
+            for (doc in snap.documents) {
+                val isAlreadyRead = doc.getBoolean("isRead") ?: doc.getBoolean("read") ?: false
+                val refId = doc.getString("referenceId")
+                if (!isAlreadyRead && refId == orderId) {
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "isRead" to true,
+                            "read" to true,
+                            "readAt" to now
+                        )
+                    )
+                    updatedCount++
+                } else if (!isAlreadyRead) {
+                    remainingUnread++
+                }
+            }
+
+            if (updatedCount > 0) {
+                batch.commit().await()
+            }
+            _unreadCount.value = remainingUnread.coerceAtLeast(0)
+            Result.success(updatedCount)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Đánh dấu tất cả thông báo của người dùng là đã đọc
      */
     suspend fun markAllAsRead(userId: String): Result<Unit> {
@@ -383,32 +427,57 @@ class NotificationRepository {
     }
 
     /**
-     * 4. Tự động phát thông báo khi đơn hàng bị hủy
+     * 4. Tự động phát thông báo khi đơn hàng bị hủy (hỗ trợ chi tiết luồng Chờ hoàn tiền cho đơn VietQR đã thanh toán)
      */
     suspend fun notifyOrderCancelled(order: Order, reason: String) {
         val now = Timestamp.now()
-        val isRefundNeeded = order.paymentStatus.uppercase() in setOf("SUCCESS", "PAID", "REFUND_PENDING")
+        val numFmt = NumberFormat.getNumberInstance(Locale("vi", "VN"))
+        val isRefundNeeded = order.paymentStatus.uppercase() in setOf("SUCCESS", "PAID", "REFUND_PENDING") &&
+            (order.paymentMethod.uppercase() == "QR_CODE" || order.paymentStatus.uppercase() == "REFUND_PENDING")
+        val refundAmt = (if (order.refundAmount > 0.0) order.refundAmount else order.totalAmount).toLong()
+        val amountStr = "${numFmt.format(refundAmt)}đ"
+
+        val customerTitle = if (isRefundNeeded) {
+            "Đơn #${order.orderCode} đã hủy • Chờ hoàn tiền $amountStr"
+        } else {
+            "Đơn hàng đã bị hủy"
+        }
+        val baseReason = reason.ifBlank { "Đơn hàng #${order.orderCode} đã bị hủy." }
+        val customerContent = if (isRefundNeeded) {
+            "$baseReason Số tiền $amountStr đã chuyển sang Chờ hoàn tiền. Vui lòng mở Chi tiết đơn hàng để cung cấp hoặc kiểm tra số tài khoản ngân hàng nhận hoàn tiền."
+        } else {
+            baseReason
+        }
+
         val docId = "notif_${order.userId}_${order.orderId}_STATUS_CANCELLED"
         val notif = Notification(
             notificationId = docId,
             userId = order.userId,
-            title = "Đơn hàng đã bị hủy",
-            content = reason.ifBlank { "Đơn hàng #${order.orderCode} đã bị hủy." },
-            type = "ORDER",
-            category = "ORDER_CANCELLED",
+            title = customerTitle,
+            content = customerContent,
+            type = if (isRefundNeeded) "PAYMENT" else "ORDER",
+            category = if (isRefundNeeded) "ORDER_REFUND_PENDING" else "ORDER_CANCELLED",
             referenceId = order.orderId,
             referenceType = "ORDER",
             isRead = false,
             createdAt = now
         )
         val adminDocId = "notif_ADMIN_${order.orderId}_CANCELLED"
-        val adminTitle = if (isRefundNeeded) "Đơn đã thanh toán bị hủy (Cần hoàn tiền!)" else "Có đơn hàng vừa bị hủy"
+        val adminTitle = if (isRefundNeeded) {
+            "Đơn VietQR đã thanh toán bị hủy (Cần hoàn $amountStr!)"
+        } else {
+            "Có đơn hàng vừa bị hủy"
+        }
         val adminNotif = Notification(
             notificationId = adminDocId,
             userId = "ADMIN",
             title = adminTitle,
-            content = "Đơn hàng #${order.orderCode} của khách ${order.receiverName} vừa bị hủy ($reason).",
-            type = "ORDER",
+            content = if (isRefundNeeded) {
+                "Đơn #${order.orderCode} của khách ${order.receiverName} vừa bị hủy ($reason). Trạng thái: Chờ hoàn tiền ($amountStr)."
+            } else {
+                "Đơn hàng #${order.orderCode} của khách ${order.receiverName} vừa bị hủy ($reason)."
+            },
+            type = if (isRefundNeeded) "PAYMENT" else "ORDER",
             category = "ADMIN_ORDER_CANCELLED",
             referenceId = order.orderId,
             referenceType = "ORDER",
@@ -426,7 +495,7 @@ class NotificationRepository {
             targetUserId = order.userId,
             title = notif.title,
             body = notif.content,
-            type = "ORDER",
+            type = notif.type,
             targetRole = "CUSTOMER",
             referenceId = order.orderId,
             notificationId = docId
@@ -438,6 +507,90 @@ class NotificationRepository {
             type = "ADMIN_ORDER",
             targetRole = "ADMIN",
             referenceId = order.orderId,
+            notificationId = adminDocId
+        )
+    }
+
+    /**
+     * Phát thông báo cho khách hàng khi ADMIN xác nhận đã chuyển khoản hoàn tiền đơn hủy QR thành công
+     */
+    suspend fun notifyOrderRefunded(
+        order: Order,
+        transactionRef: String,
+        refundAmount: Double
+    ) {
+        if (order.userId.isBlank()) return
+        val now = Timestamp.now()
+        val numFmt = NumberFormat.getNumberInstance(Locale("vi", "VN"))
+        val amountText = "${numFmt.format(refundAmount.toLong())}đ"
+        val docId = "notif_${order.userId}_${order.orderId}_REFUNDED"
+        val title = "Đã hoàn tiền đơn hàng #${order.orderCode}"
+        val body = "SoleSense đã hoàn trả thành công $amountText cho đơn hàng #${order.orderCode} (Mã GD: $transactionRef). Bạn có thể xem chi tiết và chứng từ chuyển khoản trong đơn hàng."
+
+        val notif = Notification(
+            notificationId = docId,
+            userId = order.userId,
+            title = title,
+            content = body,
+            type = "PAYMENT",
+            category = "PAYMENT_REFUNDED",
+            referenceId = order.orderId,
+            referenceType = "ORDER",
+            isRead = false,
+            createdAt = now
+        )
+        try {
+            db.collection("notifications").document(docId).set(notif).await()
+        } catch (_: Exception) {}
+
+        PushDispatchClient.pushToUser(
+            targetUserId = order.userId,
+            title = title,
+            body = body,
+            type = "PAYMENT",
+            targetRole = "CUSTOMER",
+            referenceId = order.orderId,
+            notificationId = docId
+        )
+    }
+
+    /**
+     * Báo cho ADMIN biết khi khách hàng vừa bổ sung/cập nhật STK ngân hàng nhận hoàn tiền
+     */
+    suspend fun notifyRefundBankInfoSubmittedToAdmin(
+        orderId: String,
+        orderCode: String,
+        customerName: String,
+        bankName: String,
+        accountNumber: String
+    ) {
+        val now = Timestamp.now()
+        val adminDocId = "notif_ADMIN_${orderId}_BANK_INFO"
+        val title = "Khách đã gửi STK nhận hoàn tiền (#$orderCode)"
+        val body = "Khách $customerName đã cập nhật tài khoản $bankName - $accountNumber cho đơn #$orderCode. Quản trị viên có thể tiến hành hoàn tiền."
+        val adminNotif = Notification(
+            notificationId = adminDocId,
+            userId = "ADMIN",
+            title = title,
+            content = body,
+            type = "PAYMENT",
+            category = "ADMIN_REFUND_BANK_INFO",
+            referenceId = orderId,
+            referenceType = "ORDER",
+            isRead = false,
+            createdAt = now
+        )
+        try {
+            db.collection("notifications").document(adminDocId).set(adminNotif).await()
+        } catch (_: Exception) {}
+
+        PushDispatchClient.pushToTopic(
+            topic = FcmTokenManager.TOPIC_ROLE_ADMIN,
+            title = title,
+            body = body,
+            type = "ADMIN_ORDER",
+            targetRole = "ADMIN",
+            referenceId = orderId,
             notificationId = adminDocId
         )
     }
@@ -620,6 +773,119 @@ class NotificationRepository {
             referenceId = orderId,
             notificationId = docId
         )
+    }
+
+    /**
+     * Thông báo tiến độ các bước xử lý Đổi size / Trả hàng hoàn tiền tiếp theo:
+     * ITEM_RECEIVED -> EXCHANGE_SHIPPING -> COMPLETED
+     */
+    suspend fun notifyReturnStepUpdated(
+        returnId: String,
+        targetUserId: String,
+        orderId: String,
+        orderCode: String = "",
+        type: String,
+        stepStatus: String,
+        note: String = "",
+        refundAmount: Double = 0.0,
+        transactionRef: String? = null
+    ) {
+        if (targetUserId.isBlank()) return
+        val now = Timestamp.now()
+        val numFmt = NumberFormat.getNumberInstance(Locale("vi", "VN"))
+        val codeLabel = if (orderCode.isNotBlank()) " (#$orderCode)" else ""
+        val isExchange = type.uppercase() == "EXCHANGE"
+        val stepUpper = stepStatus.uppercase()
+
+        val (title, defaultBody) = when (stepUpper) {
+            "ITEM_RECEIVED" -> {
+                if (isExchange) {
+                    "Kho đã nhận sản phẩm gửi đổi$codeLabel" to
+                        "Kho SoleSense đã tiếp nhận & kiểm tra giày gửi đổi$codeLabel. Cửa hàng đang chuẩn bị xuất kho size mới cho bạn."
+                } else {
+                    "Kho đã nhận hàng hoàn trả$codeLabel" to
+                        "Kho SoleSense đã tiếp nhận & kiểm tra sản phẩm hoàn trả$codeLabel. Yêu cầu hoàn tiền đang chờ Quản trị viên xác nhận chuyển khoản."
+                }
+            }
+            "EXCHANGE_SHIPPING" -> {
+                "Đang giao sản phẩm đổi mới$codeLabel" to
+                    "Đôi giày đổi size mới$codeLabel đã được xuất kho và đang trên đường giao đến bạn!"
+            }
+            "COMPLETED" -> {
+                if (isExchange) {
+                    "Hoàn tất đổi sản phẩm$codeLabel" to
+                        "Yêu cầu đổi size$codeLabel đã hoàn tất thành công. Cảm ơn bạn đã đồng hành cùng SoleSense!"
+                } else {
+                    val amtText = if (refundAmount > 0.0) "${numFmt.format(refundAmount.toLong())}đ " else ""
+                    val txText = if (!transactionRef.isNullOrBlank()) " (Mã GD: $transactionRef)" else ""
+                    "Đã hoàn tiền trả hàng$codeLabel" to
+                        "SoleSense đã chuyển khoản hoàn trả ${amtText}cho yêu cầu trả hàng$codeLabel$txText. Vui lòng kiểm tra tài khoản và chứng từ trong đơn hàng."
+                }
+            }
+            else -> return
+        }
+
+        val finalBody = note.ifBlank { defaultBody }
+        val notifType = if (stepUpper == "COMPLETED" && !isExchange) "PAYMENT" else "ORDER"
+        val docId = "notif_${targetUserId}_RETURN_${returnId}_$stepUpper"
+
+        val notif = Notification(
+            notificationId = docId,
+            userId = targetUserId,
+            title = title,
+            content = finalBody,
+            type = notifType,
+            category = "RETURN_$stepUpper",
+            referenceId = orderId,
+            referenceType = "ORDER",
+            isRead = false,
+            createdAt = now
+        )
+        try {
+            db.collection("notifications").document(docId).set(notif).await()
+        } catch (_: Exception) {}
+
+        PushDispatchClient.pushToUser(
+            targetUserId = targetUserId,
+            title = title,
+            body = finalBody,
+            type = notifType,
+            targetRole = "CUSTOMER",
+            referenceId = orderId,
+            notificationId = docId
+        )
+
+        // Khi kho xác nhận đã nhận hàng trả (RETURN), nhắc ADMIN thực hiện bước hoàn tiền tài chính
+        if (stepUpper == "ITEM_RECEIVED" && !isExchange) {
+            val adminDocId = "notif_ADMIN_RETURN_REFUND_$returnId"
+            val adminTitle = "Cần hoàn tiền đơn trả hàng$codeLabel"
+            val adminBody = "Kho đã nhận hàng hoàn trả$codeLabel. Quản trị viên vui lòng kiểm tra STK khách hàng và xác nhận chuyển khoản hoàn tiền."
+            val adminNotif = Notification(
+                notificationId = adminDocId,
+                userId = "ADMIN",
+                title = adminTitle,
+                content = adminBody,
+                type = "PAYMENT",
+                category = "ADMIN_RETURN_REFUND_PENDING",
+                referenceId = orderId,
+                referenceType = "ORDER",
+                isRead = false,
+                createdAt = now
+            )
+            try {
+                db.collection("notifications").document(adminDocId).set(adminNotif).await()
+            } catch (_: Exception) {}
+
+            PushDispatchClient.pushToTopic(
+                topic = FcmTokenManager.TOPIC_ROLE_ADMIN,
+                title = adminTitle,
+                body = adminBody,
+                type = "RETURN_REQUEST",
+                targetRole = "ADMIN",
+                referenceId = orderId,
+                notificationId = adminDocId
+            )
+        }
     }
 
     /**
