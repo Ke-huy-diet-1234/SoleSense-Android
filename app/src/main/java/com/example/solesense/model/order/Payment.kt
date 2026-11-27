@@ -14,6 +14,9 @@ data class Payment(
     val transactionRef: String? = null,
     val qrCodeUrl: String? = null,
     val expiresAt: Timestamp? = null,
+    val refundedAt: Timestamp? = null,
+    val refundTransactionRef: String? = null,
+    val refundProofUrl: String? = null,
     val createdAt: Timestamp = Timestamp.now(),
     val paidAt: Timestamp? = null,
     val updatedAt: Timestamp = Timestamp.now()
