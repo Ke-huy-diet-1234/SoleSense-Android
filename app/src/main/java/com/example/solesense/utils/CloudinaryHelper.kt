@@ -22,11 +22,17 @@ object CloudinaryHelper {
 
     suspend fun uploadImageUri(
         context: Context,
-        imageUri: Uri
+        imageUri: Uri,
+        filePrefix: String = "review"
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val bytes = context.contentResolver.openInputStream(imageUri)?.use { it.readBytes() }
                 ?: return@withContext Result.failure(IllegalArgumentException("Không thể đọc dữ liệu ảnh từ thiết bị"))
+
+            val safePrefix = filePrefix
+                .trim()
+                .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                .ifBlank { "review" }
 
             val boundary = "----SoleSenseBoundary${UUID.randomUUID().toString().replace("-", "")}"
             val lineEnd = "\r\n"
@@ -52,7 +58,7 @@ object CloudinaryHelper {
 
                 // 2. file field
                 outputStream.writeBytes(twoHyphens + boundary + lineEnd)
-                outputStream.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"review_${System.currentTimeMillis()}.jpg\"$lineEnd")
+                outputStream.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"${safePrefix}_${System.currentTimeMillis()}.jpg\"$lineEnd")
                 outputStream.writeBytes("Content-Type: image/jpeg$lineEnd$lineEnd")
                 outputStream.write(bytes)
                 outputStream.writeBytes(lineEnd)

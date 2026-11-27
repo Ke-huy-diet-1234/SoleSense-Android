@@ -8,28 +8,36 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.example.solesense.model.support.Notification
 import com.example.solesense.model.support.NotificationCampaign
 import com.example.solesense.repository.NotificationRepository
+import com.example.solesense.ui.components.DualModeImagePicker
+import com.example.solesense.ui.components.ImageInputMode
+import com.example.solesense.ui.components.rememberDualModeImageState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -76,7 +84,7 @@ fun AdminNotificationManagementScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -90,30 +98,41 @@ fun AdminNotificationManagementScreen(
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
                             }
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Quản lý Thông báo",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 19.sp
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Quản lý Thông báo",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.5.sp
+                                    ),
+                                    color = Color(0xFF111827),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Sự kiện tự động & Chiến dịch thủ công",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFF6B7280),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         Button(
                             onClick = { isCreateCampaignOpen = true },
-                            shape = RoundedCornerShape(20.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A1A1A)),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.height(38.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF111827)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Gửi thông báo",
+                                text = "Gửi mới",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -136,15 +155,17 @@ fun AdminNotificationManagementScreen(
                             Text(
                                 text = "Sự kiện tự động (${adminNotifications.size})",
                                 fontWeight = if (isAuto) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isAuto) Color(0xFF111111) else Color.Gray,
-                                fontSize = 13.5.sp
+                                color = if (isAuto) Color(0xFF111827) else Color.Gray,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(2.5.dp)
-                                    .background(if (isAuto) Color(0xFF111111) else Color.Transparent)
+                                    .background(if (isAuto) Color(0xFF111827) else Color.Transparent)
                             )
                         }
 
@@ -159,15 +180,17 @@ fun AdminNotificationManagementScreen(
                             Text(
                                 text = "Chiến dịch đã gửi (${campaigns.size})",
                                 fontWeight = if (isCamp) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isCamp) Color(0xFF111111) else Color.Gray,
-                                fontSize = 13.5.sp
+                                color = if (isCamp) Color(0xFF111827) else Color.Gray,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(2.5.dp)
-                                    .background(if (isCamp) Color(0xFF111111) else Color.Transparent)
+                                    .background(if (isCamp) Color(0xFF111827) else Color.Transparent)
                             )
                         }
                     }
@@ -185,7 +208,7 @@ fun AdminNotificationManagementScreen(
                     .padding(paddingValues),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = Color(0xFF1A1A1A))
+                CircularProgressIndicator(color = Color(0xFF111827))
             }
         } else if (selectedTab == "AUTO") {
             if (adminNotifications.isEmpty()) {
@@ -255,6 +278,17 @@ fun AdminNotificationManagementScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(campaigns, key = { it.campaignId }) { camp ->
+                        val typeLabel = if (camp.type.equals("PROMOTION", ignoreCase = true)) {
+                            "🎁 Khuyến mãi"
+                        } else {
+                            "⚙️ Hệ thống"
+                        }
+                        val targetLabel = if (camp.targetType.equals("NEW_CUSTOMER", ignoreCase = true)) {
+                            "Khách mới"
+                        } else {
+                            "Tất cả khách"
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = Color.White,
@@ -272,7 +306,9 @@ fun AdminNotificationManagementScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.5.sp,
                                         color = Color(0xFF111827),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
                                     )
                                     Box(
                                         modifier = Modifier
@@ -281,10 +317,12 @@ fun AdminNotificationManagementScreen(
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                     ) {
                                         Text(
-                                            text = "${camp.type} • ${camp.status}",
+                                            text = "$typeLabel • ${camp.status}",
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF15803D)
+                                            color = Color(0xFF15803D),
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -294,10 +332,23 @@ fun AdminNotificationManagementScreen(
                                     fontSize = 13.sp,
                                     color = Color(0xFF4B5563)
                                 )
+                                if (!camp.imageUrl.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    AsyncImage(
+                                        model = camp.imageUrl,
+                                        contentDescription = camp.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(120.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFF3F4F6))
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Đối tượng: ${camp.targetType} • ${dateFormat.format(camp.createdAt.toDate())}",
-                                    fontSize = 11.sp,
+                                    text = "Đối tượng: $targetLabel • ${dateFormat.format(camp.createdAt.toDate())}",
+                                    fontSize = 11.5.sp,
                                     color = Color.Gray
                                 )
                             }
@@ -308,113 +359,349 @@ fun AdminNotificationManagementScreen(
         }
     }
 
+    // =========================================================================
+    // ẢNH 7: Dialog Gửi thông báo thủ công (rộng rãi + nút chọn tương phản cao + Confirm)
+    // =========================================================================
     if (isCreateCampaignOpen) {
-        var title by remember { mutableStateOf("") }
-        var content by remember { mutableStateOf("") }
-        var imageUrl by remember { mutableStateOf("") }
-        var type by remember { mutableStateOf("PROMOTION") } // PROMOTION, SYSTEM
-        var targetType by remember { mutableStateOf("ALL") } // ALL, NEW_CUSTOMER
-        var isSending by remember { mutableStateOf(false) }
+        CreateCampaignDialog(
+            adminUid = adminUid,
+            notificationRepository = notificationRepository,
+            onDismiss = { isCreateCampaignOpen = false },
+            onSentSuccess = {
+                isCreateCampaignOpen = false
+                selectedTab = "CAMPAIGNS"
+                refreshData()
+                Toast.makeText(context, "Đã phát hành chiến dịch thông báo thành công!", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+}
 
-        AlertDialog(
-            onDismissRequest = { isCreateCampaignOpen = false },
-            title = {
+@Composable
+private fun CreateCampaignDialog(
+    adminUid: String,
+    notificationRepository: NotificationRepository,
+    onDismiss: () -> Unit,
+    onSentSuccess: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var title by remember { mutableStateOf("") }
+    var content by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("PROMOTION") } // PROMOTION, SYSTEM
+    var targetType by remember { mutableStateOf("ALL") } // ALL, NEW_CUSTOMER
+    val imageState = rememberDualModeImageState(
+        key = "notification_campaign_image",
+        initialMode = ImageInputMode.DIRECT_URL
+    )
+    var showConfirmBroadcast by remember { mutableStateOf(false) }
+    var isSending by remember { mutableStateOf(false) }
+
+    val typeDisplayLabel = if (type == "PROMOTION") "🎁 Khuyến mãi" else "⚙️ Hệ thống"
+    val targetDisplayLabel = if (targetType == "ALL") "Tất cả khách" else "Khách mới"
+
+    Dialog(
+        onDismissRequest = { if (!isSending) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color.White,
+            tonalElevation = 4.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(vertical = 16.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Header
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Gửi thông báo thủ công", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                    IconButton(onClick = { isCreateCampaignOpen = false }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = null)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Gửi thông báo thủ công",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 18.sp,
+                            color = Color(0xFF111827)
+                        )
+                        Text(
+                            text = "Soạn nội dung và chọn nhóm khách hàng nhận",
+                            fontSize = 12.sp,
+                            color = Color(0xFF6B7280)
+                        )
+                    }
+                    IconButton(
+                        onClick = { if (!isSending) onDismiss() },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Đóng")
                     }
                 }
-            },
-            text = {
+
+                HorizontalDivider(color = Color(0xFFF3F4F6))
+
+                // Body cuộn mượt
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Tiêu đề thông báo") },
+                        label = { Text("Tiêu đề thông báo *", maxLines = 1) },
+                        placeholder = { Text("VD: Flash Sale Cuối Tuần Giảm 20%") },
                         singleLine = true,
+                        enabled = !isSending,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     OutlinedTextField(
                         value = content,
                         onValueChange = { content = it },
-                        label = { Text("Nội dung chi tiết") },
+                        label = { Text("Nội dung chi tiết *", maxLines = 1) },
+                        placeholder = { Text("Nhập thông điệp gửi tới khách hàng...") },
                         minLines = 3,
+                        maxLines = 5,
+                        enabled = !isSending,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    OutlinedTextField(
-                        value = imageUrl,
-                        onValueChange = { imageUrl = it },
-                        label = { Text("Link ảnh minh họa (Không bắt buộc)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Text("Loại thông báo:", fontSize = 12.sp, color = Color.Gray)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = type == "PROMOTION",
-                            onClick = { type = "PROMOTION" },
-                            label = { Text("🎁 Khuyến mãi", maxLines = 1, softWrap = false) },
-                            modifier = Modifier.weight(1f)
+                    // Loại thông báo — nút chọn độ tương phản cao, KHÔNG bị cắt chữ "Khuyến mã"
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Loại thông báo:",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF374151)
                         )
-                        FilterChip(
-                            selected = type == "SYSTEM",
-                            onClick = { type = "SYSTEM" },
-                            label = { Text("⚙️ Hệ thống", maxLines = 1, softWrap = false) },
-                            modifier = Modifier.weight(1f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            HighContrastOptionButton(
+                                label = "🎁 Khuyến mãi",
+                                selected = type == "PROMOTION",
+                                enabled = !isSending,
+                                onClick = { type = "PROMOTION" },
+                                modifier = Modifier.weight(1f)
+                            )
+                            HighContrastOptionButton(
+                                label = "⚙️ Hệ thống",
+                                selected = type == "SYSTEM",
+                                enabled = !isSending,
+                                onClick = { type = "SYSTEM" },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    // Đối tượng nhận — nút chọn độ tương phản cao
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Đối tượng nhận:",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF374151)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            HighContrastOptionButton(
+                                label = "Tất cả khách",
+                                selected = targetType == "ALL",
+                                enabled = !isSending,
+                                onClick = { targetType = "ALL" },
+                                modifier = Modifier.weight(1f)
+                            )
+                            HighContrastOptionButton(
+                                label = "Khách mới",
+                                selected = targetType == "NEW_CUSTOMER",
+                                enabled = !isSending,
+                                onClick = { targetType = "NEW_CUSTOMER" },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    // Ảnh minh họa tùy chọn (Cloudinary XOR Link trực tiếp)
+                    DualModeImagePicker(
+                        state = imageState,
+                        label = "Ảnh banner minh họa (Không bắt buộc)",
+                        filePrefix = "notification",
+                        helperText = "Có thể bỏ trống hoặc chọn 1 trong 2: tải ảnh từ máy lên Cloudinary hay nhập link trực tiếp.",
+                        enabled = !isSending
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFFF3F4F6))
+
+                // Footer buttons
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { if (!isSending) onDismiss() },
+                        enabled = !isSending,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .height(44.dp)
+                    ) {
+                        Text("Hủy", fontWeight = FontWeight.SemiBold, color = Color(0xFF4B5563))
+                    }
+                    Button(
+                        onClick = {
+                            if (title.trim().isBlank() || content.trim().isBlank()) {
+                                Toast.makeText(context, "Vui lòng nhập tiêu đề và nội dung", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val imgErr = imageState.validateBeforeConfirm(required = false)
+                            if (imgErr != null) {
+                                Toast.makeText(context, imgErr, Toast.LENGTH_LONG).show()
+                                return@Button
+                            }
+                            showConfirmBroadcast = true
+                        },
+                        enabled = !isSending && !imageState.isUploading,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                        modifier = Modifier
+                            .weight(1.45f)
+                            .height(44.dp)
+                    ) {
+                        Text(
+                            text = if (isSending) "Đang gửi..." else "Phát hành ngay",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // Hộp thoại xác nhận bắt buộc trước khi phát hành thông báo
+    // =========================================================================
+    if (showConfirmBroadcast) {
+        AlertDialog(
+            onDismissRequest = { if (!isSending) showConfirmBroadcast = false },
+            containerColor = Color.White,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFD97706)
+                )
+            },
+            title = {
+                Text(
+                    text = "Xác nhận phát hành thông báo?",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFEF3C7),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Thông báo sẽ được phát hành ngay tới khách hàng và không thể thu hồi.",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF92400E),
+                            modifier = Modifier.padding(10.dp)
                         )
                     }
 
-                    Text("Đối tượng nhận:", fontSize = 12.sp, color = Color.Gray)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = targetType == "ALL",
-                            onClick = { targetType = "ALL" },
-                            label = { Text("Tất cả khách", maxLines = 1, softWrap = false) },
-                            modifier = Modifier.weight(1f)
+                    BroadcastPreviewRow("Tiêu đề", title.trim())
+                    BroadcastPreviewRow("Loại thông báo", typeDisplayLabel)
+                    BroadcastPreviewRow("Đối tượng nhận", targetDisplayLabel)
+                    BroadcastPreviewRow(
+                        "Ảnh minh họa",
+                        imageState.describeSourceForConfirmation("Không đính kèm")
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Nội dung:",
+                            fontSize = 12.sp,
+                            color = Color(0xFF6B7280)
                         )
-                        FilterChip(
-                            selected = targetType == "NEW_CUSTOMER",
-                            onClick = { targetType = "NEW_CUSTOMER" },
-                            label = { Text("Khách mới", maxLines = 1, softWrap = false) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFF9FAFB),
+                            border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = content.trim(),
+                                fontSize = 12.5.sp,
+                                color = Color(0xFF111827),
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
                     }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        if (title.isBlank() || content.isBlank()) {
-                            Toast.makeText(context, "Vui lòng nhập tiêu đề và nội dung", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
                         scope.launch {
                             isSending = true
+                            val imgRes = imageState.resolveFinalImageUrl(
+                                context = context,
+                                filePrefix = "notification"
+                            )
+                            val resolvedImg = imgRes.getOrElse { err ->
+                                Toast.makeText(
+                                    context,
+                                    err.message ?: "Lỗi tải ảnh thông báo",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                isSending = false
+                                showConfirmBroadcast = false
+                                return@launch
+                            }
+
                             notificationRepository.createAndSendCampaign(
-                                title = title,
-                                content = content,
-                                imageUrl = imageUrl,
+                                title = title.trim(),
+                                content = content.trim(),
+                                imageUrl = resolvedImg.ifBlank { null },
                                 type = type,
                                 targetType = targetType,
                                 adminUid = adminUid
                             ).onSuccess {
-                                isCreateCampaignOpen = false
-                                selectedTab = "CAMPAIGNS"
-                                refreshData()
-                                Toast.makeText(context, "Đã phát hành chiến dịch thông báo thành công!", Toast.LENGTH_SHORT).show()
+                                showConfirmBroadcast = false
+                                onSentSuccess()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    "Lỗi phát hành thông báo: ${err.message}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                showConfirmBroadcast = false
                             }
                             isSending = false
                         }
@@ -422,14 +709,90 @@ fun AdminNotificationManagementScreen(
                     enabled = !isSending,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
                 ) {
-                    Text(if (isSending) "Đang gửi..." else "Phát hành ngay")
+                    Text(
+                        text = if (isSending) "Đang phát hành..." else "Xác nhận phát hành",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { isCreateCampaignOpen = false }) {
-                    Text("Hủy", color = Color.Gray)
+                TextButton(
+                    onClick = { showConfirmBroadcast = false },
+                    enabled = !isSending
+                ) {
+                    Text("Quay lại", color = Color(0xFF6B7280))
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun HighContrastOptionButton(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) Color(0xFF111827) else Color.White,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) Color(0xFF111827) else Color(0xFFD1D5DB)
+        ),
+        modifier = modifier.clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                color = if (selected) Color.White else Color(0xFF374151),
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun BroadcastPreviewRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = "$label:",
+            fontSize = 12.sp,
+            color = Color(0xFF6B7280),
+            modifier = Modifier.widthIn(min = 98.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF111827),
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }
