@@ -951,14 +951,24 @@ class OrderRepository {
                     .toObjects(OrderItem::class.java)
             }
 
-            // Tìm trước document Payment (nếu là đơn QR_CODE) bên ngoài Transaction để đọc & cập nhật nguyên tử bên trong Transaction
+            // Tìm trước document Payment (nếu là đơn QR_CODE) bên ngoài Transaction để đọc & cập nhật nguyên tử bên trong Transaction.
+            // Lưu ý Firestore Security Rules: Khách hàng (!isAdminOverride) phải lọc theo userId == request.auth.uid để không bị PERMISSION_DENIED.
             val paymentDoc = try {
-                db.collection("payments")
-                    .whereEqualTo("orderId", orderId)
-                    .get()
-                    .await()
-                    .documents
-                    .firstOrNull()
+                if (!isAdminOverride && userId.isNotBlank()) {
+                    db.collection("payments")
+                        .whereEqualTo("userId", userId)
+                        .get()
+                        .await()
+                        .documents
+                        .firstOrNull { it.getString("orderId") == orderId }
+                } else {
+                    db.collection("payments")
+                        .whereEqualTo("orderId", orderId)
+                        .get()
+                        .await()
+                        .documents
+                        .firstOrNull()
+                }
             } catch (_: Exception) {
                 null
             }
@@ -1278,16 +1288,32 @@ class OrderRepository {
     }
 
     /**
-     * Lấy yêu cầu Đổi / Trả hàng gắn với một đơn hàng (nếu có)
+     * Lấy yêu cầu Đổi / Trả hàng gắn với một đơn hàng (nếu có).
+     * Lọc theo userId khi người gọi là Khách hàng để tuân thủ tuyệt đối Firestore Security Rules (không cần composite index).
      */
-    suspend fun getReturnRequestForOrder(orderId: String): Result<ReturnRequest?> {
+    suspend fun getReturnRequestForOrder(
+        orderId: String,
+        userId: String = getCurrentUserId()
+    ): Result<ReturnRequest?> {
         if (orderId.isBlank()) return Result.success(null)
         return try {
-            val snap = db.collection("returnRequests")
-                .whereEqualTo("orderId", orderId)
-                .get()
-                .await()
-            val latest = snap.documents.mapNotNull { doc ->
+            val currentRole = com.example.solesense.utils.UserSessionManager.currentUser.value?.role
+            val isStaffOrAdmin = OrderFlowRules.canHandleReturnOps(currentRole)
+            val docs = if (!isStaffOrAdmin && userId.isNotBlank()) {
+                db.collection("returnRequests")
+                    .whereEqualTo("userId", userId)
+                    .get()
+                    .await()
+                    .documents
+                    .filter { it.getString("orderId") == orderId }
+            } else {
+                db.collection("returnRequests")
+                    .whereEqualTo("orderId", orderId)
+                    .get()
+                    .await()
+                    .documents
+            }
+            val latest = docs.mapNotNull { doc ->
                 doc.toObject(ReturnRequest::class.java)?.copy(returnId = doc.id)
             }.maxByOrNull { it.createdAt.seconds }
             Result.success(latest)
@@ -1350,11 +1376,17 @@ class OrderRepository {
         }
 
         return try {
-            val existingCheck = db.collection("returnRequests")
-                .whereEqualTo("orderId", order.orderId)
+            val effectiveUid = order.userId.ifBlank { getCurrentUserId() }
+            if (effectiveUid.isBlank()) {
+                return Result.failure(IllegalStateException("Vui lòng đăng nhập để gửi yêu cầu Đổi/Trả!"))
+            }
+            val userReturnDocs = db.collection("returnRequests")
+                .whereEqualTo("userId", effectiveUid)
                 .get()
                 .await()
-            if (!existingCheck.isEmpty) {
+                .documents
+            val hasDuplicateForOrder = userReturnDocs.any { it.getString("orderId") == order.orderId }
+            if (hasDuplicateForOrder) {
                 return Result.failure(IllegalStateException("Đơn hàng này đã có yêu cầu Đổi/Trả trước đó, không thể gửi trùng lặp!"))
             }
 

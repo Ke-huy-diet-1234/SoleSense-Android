@@ -165,7 +165,8 @@ service cloud.firestore {
       allow create: if isNotBlocked() && request.resource.data.userId == request.auth.uid;
       // ADMIN toàn quyền (kể cả hoàn tiền RETURN -> COMPLETED);
       // SUPPORT được duyệt/từ chối, nhận hàng kho, xuất kho & hoàn tất ĐỔI SIZE (EXCHANGE), nhưng KHÔNG được xác nhận hoàn tiền RETURN;
-      // Khách hàng được xác nhận đã nhận sản phẩm đổi mới (EXCHANGE_SHIPPING -> COMPLETED).
+      // Khách hàng được xác nhận đã nhận sản phẩm đổi mới (EXCHANGE_SHIPPING -> COMPLETED)
+      // hoặc cập nhật thông tin tài khoản ngân hàng nhận hoàn trên yêu cầu RETURN đang mở.
       allow update: if isAdmin()
         || (
           isSignedIn()
@@ -183,6 +184,14 @@ service cloud.firestore {
           && request.resource.data.status == "COMPLETED"
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(["status", "completedAt", "updatedAt"])
+        )
+        || (
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && resource.data.type == "RETURN"
+          && !(resource.data.status in ["COMPLETED", "REJECTED"])
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(["refundBankName", "refundAccountNumber", "refundAccountHolder", "updatedAt"])
         );
     }
 

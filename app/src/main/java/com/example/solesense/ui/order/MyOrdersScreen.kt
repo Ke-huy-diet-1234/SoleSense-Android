@@ -141,6 +141,7 @@ fun MyOrdersScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     var trackingOrderPair by remember { mutableStateOf<Pair<Order, List<OrderItem>>?>(null) }
+    var hasConsumedInitialTrack by remember(initialOrderIdToTrack) { mutableStateOf(false) }
     var reviewTarget by remember { mutableStateOf<Pair<Order, OrderItem>?>(null) }
     var multiItemReviewPicker by remember { mutableStateOf<Pair<Order, List<OrderItem>>?>(null) }
 
@@ -156,9 +157,14 @@ fun MyOrdersScreen(
 
                 orderRepository.getUserOrdersWithItems(userId).onSuccess { list ->
                     ordersWithItems = list
-                    val targetId = keepTrackingOrderId ?: initialOrderIdToTrack
-                    if (!targetId.isNullOrBlank() && (keepTrackingOrderId != null || trackingOrderPair == null)) {
-                        trackingOrderPair = list.find { it.first.orderId == targetId }
+                    when {
+                        !keepTrackingOrderId.isNullOrBlank() -> {
+                            trackingOrderPair = list.find { it.first.orderId == keepTrackingOrderId }
+                        }
+                        !hasConsumedInitialTrack && !initialOrderIdToTrack.isNullOrBlank() && trackingOrderPair == null -> {
+                            hasConsumedInitialTrack = true
+                            trackingOrderPair = list.find { it.first.orderId == initialOrderIdToTrack }
+                        }
                     }
                 }
                 reviewedKeys = reviewRepository.getReviewedOrderProductKeys(userId)
@@ -178,6 +184,7 @@ fun MyOrdersScreen(
             items = items,
             initialReturnRequest = returnRequestsByOrderId[order.orderId],
             onBackClick = {
+                hasConsumedInitialTrack = true
                 trackingOrderPair = null
                 loadOrders()
             },
@@ -701,7 +708,7 @@ private fun MyOrderCardItem(
     onLeaveReviewClick: () -> Unit,
     onBuyAgainClick: () -> Unit
 ) {
-    val numFormat = remember { NumberFormat.getNumberInstance(Locale("vi", "VN")) }
+    val numFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
     val firstItem = items.firstOrNull()
     val totalQty = items.sumOf { it.quantity }.coerceAtLeast(1)
     val isGroup = OrderFlowRules.isGroupOrder(items)
@@ -996,7 +1003,7 @@ fun TrackOrderScreen(
         orderRepository.getOrderDetailWithItems(order.orderId).onSuccess { (freshOrder, _) ->
             liveOrder = freshOrder
         }
-        orderRepository.getReturnRequestForOrder(order.orderId).onSuccess { req ->
+        orderRepository.getReturnRequestForOrder(order.orderId, uid).onSuccess { req ->
             returnRequest = req
         }
     }
@@ -1972,10 +1979,21 @@ fun TrackOrderScreen(
                             isCompleting = false
                             res.onSuccess {
                                 showConfirmExchangeReceivedDialog = false
+                                notificationRepository.notifyReturnStepUpdated(
+                                    returnId = req.returnId,
+                                    targetUserId = liveOrder.userId,
+                                    orderId = liveOrder.orderId,
+                                    orderCode = liveOrder.orderCode,
+                                    type = req.type,
+                                    stepStatus = "COMPLETED"
+                                )
                                 orderRepository.getOrderDetailWithItems(liveOrder.orderId).onSuccess { (f, _) ->
                                     liveOrder = f
                                 }
-                                orderRepository.getReturnRequestForOrder(liveOrder.orderId).onSuccess { r ->
+                                val activeUid = UserSessionManager.currentUser.value?.userId
+                                    ?: UserSessionManager.getActiveUserId()
+                                    ?: liveOrder.userId
+                                orderRepository.getReturnRequestForOrder(liveOrder.orderId, activeUid).onSuccess { r ->
                                     returnRequest = r
                                 }
                                 onOrderOrReturnChanged("COMPLETED")
@@ -2597,7 +2615,7 @@ fun LeaveReviewBottomSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val reviewRepository = remember { ReviewRepository() }
-    val numFormat = remember { NumberFormat.getNumberInstance(Locale("vi", "VN")) }
+    val numFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
 
     var rating by remember { mutableIntStateOf(5) }
     var comment by remember { mutableStateOf("") }
