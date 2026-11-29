@@ -38,7 +38,7 @@ fun QrPaymentDialog(
     if (payment == null) return
 
     val expired = isQrExpired || remainingSeconds <= 0
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale("vi", "VN"))
+    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("vi-VN"))
     val minutes = remainingSeconds.coerceAtLeast(0) / 60
     val seconds = remainingSeconds.coerceAtLeast(0) % 60
     val timeFormatted = String.format(Locale.US, "%02d:%02d", minutes, seconds)
@@ -271,7 +271,7 @@ fun QrPaymentDialog(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Nút xác nhận đã chuyển khoản (Demo)
+                    // Nút xác nhận đã chuyển khoản
                     Button(
                         onClick = onConfirmPaidClick,
                         enabled = !isProcessing && remainingSeconds > 0,
@@ -280,9 +280,10 @@ fun QrPaymentDialog(
                             containerColor = Color(0xFF1A1A1A),
                             contentColor = Color.White
                         ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
+                            .heightIn(min = 48.dp)
                     ) {
                         if (isProcessing) {
                             CircularProgressIndicator(
@@ -292,11 +293,13 @@ fun QrPaymentDialog(
                             )
                         } else {
                             Text(
-                                text = "Tôi đã chuyển khoản (Xác nhận Demo)",
+                                text = "Tôi đã chuyển khoản",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp
-                                )
+                                    fontSize = 14.sp
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }

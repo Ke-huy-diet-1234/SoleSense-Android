@@ -2,6 +2,7 @@ package com.example.solesense.ui.order
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -174,6 +175,12 @@ fun MyOrdersScreen(
     }
 
     LaunchedEffect(userId, initialOrderIdToTrack) {
+        loadOrders()
+    }
+
+    BackHandler(enabled = trackingOrderPair != null) {
+        hasConsumedInitialTrack = true
+        trackingOrderPair = null
         loadOrders()
     }
 
@@ -1020,17 +1027,17 @@ fun TrackOrderScreen(
 
     val statusHeadline = when {
         statusUpper == "CANCELLED" && payUpper == "REFUND_PENDING" ->
-            "Đơn đã hủy • Đang chờ cửa hàng hoàn tiền"
+            "Đơn đã hủy • Chờ cửa hàng hoàn tiền"
         statusUpper == "CANCELLED" && payUpper == "REFUNDED" ->
             "Đơn đã hủy • Đã hoàn tiền thành công"
         statusUpper == "RETURN_REQUESTED" ->
-            "Đang chờ cửa hàng duyệt yêu cầu Đổi / Trả"
+            "Chờ cửa hàng duyệt yêu cầu Đổi / Trả"
         statusUpper == "RETURN_APPROVED" ->
-            "Yêu cầu Đổi / Trả đã được duyệt • Chờ thu hồi hàng"
+            "Đã duyệt Đổi / Trả • Chờ thu hồi hàng"
         statusUpper == "RETURN_PROCESSING" ->
-            "Kho SoleSense đã nhận sản phẩm gửi hoàn"
+            "Kho đã nhận hàng hoàn"
         statusUpper == "EXCHANGE_SHIPPING" ->
-            "Đang giao sản phẩm đổi size mới đến bạn"
+            "Đang giao sản phẩm đổi mới đến bạn"
         statusUpper == "EXCHANGED" ->
             "Đã đổi sản phẩm thành công"
         statusUpper == "RETURNED" ->
@@ -1040,7 +1047,7 @@ fun TrackOrderScreen(
         statusUpper == "PENDING" ->
             "Đơn hàng đang chờ cửa hàng xác nhận"
         statusUpper in setOf("CONFIRMED", "PACKING") ->
-            "Đơn hàng đã xác nhận & đang đóng gói tại kho"
+            "Đã xác nhận & đang đóng gói tại kho"
         statusUpper in setOf("SHIPPING", "IN_DELIVERY") ->
             "Đơn hàng đang trên đường giao đến bạn"
         statusUpper in setOf("DELIVERED", "COMPLETED") ->
@@ -1184,7 +1191,7 @@ fun TrackOrderScreen(
                         )
                     }
                     Text(
-                        text = "Chi tiết & Theo dõi đơn #${liveOrder.orderCode}",
+                        text = "Đơn hàng #${liveOrder.orderCode}",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp,
@@ -1295,68 +1302,80 @@ fun TrackOrderScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 2. Thanh tiến trình 4 bước
-            val steps = listOf(
-                Icons.Default.ShoppingCart to 1,
-                Icons.AutoMirrored.Filled.Send to 2,
-                Icons.Default.LocationOn to 3,
-                Icons.Default.CheckCircle to 4
+            // 2. Thanh tiến trình 4 bước giao hàng (ẩn khi đơn đang/đã Đổi/Trả để tránh trùng lặp với thẻ Tiến trình Đổi/Trả bên dưới)
+            val isReturnOrExchangeState = statusUpper in setOf(
+                "RETURN_REQUESTED",
+                "RETURN_APPROVED",
+                "RETURN_PROCESSING",
+                "EXCHANGE_SHIPPING",
+                "RETURNED",
+                "EXCHANGED"
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                steps.forEachIndexed { idx, (iconVec, stepNum) ->
-                    val isDone = activeStep >= stepNum
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = iconVec,
-                            contentDescription = null,
-                            tint = if (isDone) Color(0xFF111827) else Color(0xFFD1D5DB),
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.height(5.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(15.dp)
-                                .clip(CircleShape)
-                                .background(if (isDone) Color(0xFF111827) else Color(0xFFD1D5DB)),
-                            contentAlignment = Alignment.Center
+            if (!isReturnOrExchangeState) {
+                val steps = listOf(
+                    Icons.Default.ShoppingCart to 1,
+                    Icons.AutoMirrored.Filled.Send to 2,
+                    Icons.Default.LocationOn to 3,
+                    Icons.Default.CheckCircle to 4
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    steps.forEachIndexed { idx, (iconVec, stepNum) ->
+                        val isDone = activeStep >= stepNum
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Check,
+                                imageVector = iconVec,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(9.dp)
+                                tint = if (isDone) Color(0xFF111827) else Color(0xFFD1D5DB),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDone) Color(0xFF111827) else Color(0xFFD1D5DB)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(9.dp)
+                                )
+                            }
+                        }
+
+                        if (idx < steps.lastIndex) {
+                            Text(
+                                text = "- - -",
+                                color = if (activeStep > stepNum) Color(0xFF111827) else Color(0xFFD1D5DB),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
                             )
                         }
                     }
-
-                    if (idx < steps.lastIndex) {
-                        Text(
-                            text = "- - -",
-                            color = if (activeStep > stepNum) Color(0xFF111827) else Color(0xFFD1D5DB),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             Text(
                 text = statusHeadline,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
+                    lineHeight = 20.sp,
                     color = when {
                         payUpper == "REFUND_PENDING" -> Color(0xFFC2410C)
                         statusUpper == "CANCELLED" && payUpper != "REFUNDED" -> Color(0xFFDC2626)
@@ -1364,7 +1383,9 @@ fun TrackOrderScreen(
                     }
                 ),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
             )
 
             // [Ảnh 8] Thẻ Trạng thái Hoàn tiền & Biểu mẫu cung cấp STK ngân hàng cho đơn REFUND_PENDING / REFUNDED
@@ -2539,7 +2560,7 @@ fun ReturnRequestBottomSheet(
                                 isSubmittingReturn = false
                                 Toast.makeText(
                                     context,
-                                    "Tải ảnh minh chứng thất bại: ${up.exceptionOrNull()?.message}",
+                                    "Không thể tải ảnh minh chứng lên. Vui lòng kiểm tra kết nối mạng và thử lại!",
                                     Toast.LENGTH_LONG
                                 ).show()
                                 return@launch

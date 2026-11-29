@@ -14,12 +14,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import java.text.NumberFormat
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VariantProductPreview(
     imageUrl: String?,
@@ -30,11 +32,14 @@ fun VariantProductPreview(
     stockCount: Int?,
     modifier: Modifier = Modifier
 ) {
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale("vi", "VN"))
+    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("vi-VN"))
+    fun formatVnd(amount: Double): String = currencyFormatter.format(amount).replace(' ', '\u00A0')
+
+    val isPriceRange = displayMinPrice != null && displayMaxPrice != null
     val priceString = if (displayMinPrice != null && displayMaxPrice != null) {
-        "${currencyFormatter.format(displayMinPrice)} - ${currencyFormatter.format(displayMaxPrice)}"
+        "${formatVnd(displayMinPrice)} - ${formatVnd(displayMaxPrice)}"
     } else {
-        currencyFormatter.format(displayPrice)
+        formatVnd(displayPrice)
     }
 
     Row(
@@ -69,51 +74,65 @@ fun VariantProductPreview(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center
         ) {
-            // Cụm giá
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Cụm giá (dùng FlowRow + NBSP để ký hiệu ₫ không bao giờ bị rớt dòng tách khỏi số)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = priceString,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFE53935),
-                        fontSize = 20.sp
-                    )
+                        fontSize = if (isPriceRange) 18.sp else 20.sp
+                    ),
+                    maxLines = if (isPriceRange) 2 else 1,
+                    softWrap = isPriceRange,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
 
                 if (displayOriginalPrice != null && displayOriginalPrice > displayPrice) {
                     Text(
-                        text = currencyFormatter.format(displayOriginalPrice),
+                        text = formatVnd(displayOriginalPrice),
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = Color.Gray,
                             textDecoration = TextDecoration.LineThrough
-                        )
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Số lượng tồn kho (kèm cảnh báo khi sắp hết hàng)
+            // Số lượng tồn kho (kèm cảnh báo đỏ khi hết hàng hoặc sắp hết hàng)
             val stockText = when {
                 stockCount == null -> "Kho: Còn hàng"
-                stockCount <= 0 -> "Kho: Hết hàng"
+                stockCount <= 0 -> "Kho: Hết hàng (Tạm hết phiên bản này)"
                 stockCount <= 5 -> "🔥 Kho: Chỉ còn $stockCount đôi cuối!"
-                else -> "Kho: $stockCount"
+                else -> "Kho: $stockCount đôi"
             }
-            val stockColor = if (stockCount != null && stockCount in 1..5) {
+            val isOutOfStock = stockCount != null && stockCount <= 0
+            val isLowStock = stockCount != null && stockCount in 1..5
+            val stockColor = if (isOutOfStock || isLowStock) {
                 Color(0xFFE53935)
             } else {
                 Color.Gray
+            }
+            val stockFontWeight = when {
+                isOutOfStock -> FontWeight.Bold
+                isLowStock -> FontWeight.SemiBold
+                else -> FontWeight.Normal
             }
 
             Text(
                 text = stockText,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = stockColor,
-                    fontWeight = if (stockCount != null && stockCount in 1..5) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = stockFontWeight,
                     fontSize = 14.sp
                 )
             )

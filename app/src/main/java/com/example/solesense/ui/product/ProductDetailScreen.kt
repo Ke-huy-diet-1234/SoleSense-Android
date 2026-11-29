@@ -240,6 +240,10 @@ fun ProductDetailScreen(
         // BottomSheet lựa chọn biến thể & số lượng
         val selectedThumb = uiState.availableColors.firstOrNull { it.colorName == uiState.selectedColor }?.thumbnailUrl
             ?: uiState.selectedColorImages.firstOrNull()
+        val resolvedStockCount = uiState.selectedVariant?.stock
+            ?: uiState.availableSizesForSelectedColor
+                .takeIf { it.isNotEmpty() }
+                ?.sumOf { it.stockQuantity.coerceAtLeast(0) }
 
         ProductVariantBottomSheet(
             isVisible = uiState.isBottomSheetVisible,
@@ -249,7 +253,7 @@ fun ProductDetailScreen(
             displayMinPrice = uiState.displayMinPrice,
             displayMaxPrice = uiState.displayMaxPrice,
             displayOriginalPrice = uiState.displayOriginalPrice,
-            stockCount = uiState.selectedVariant?.stock,
+            stockCount = resolvedStockCount,
             colors = uiState.availableColors,
             sizes = uiState.availableSizesForSelectedColor,
             selectedQuantity = uiState.selectedQuantity,

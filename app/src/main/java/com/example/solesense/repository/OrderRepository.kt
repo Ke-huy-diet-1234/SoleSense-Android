@@ -272,7 +272,7 @@ class OrderRepository {
     companion object {
         const val QR_HOLD_DURATION_SECONDS = 300L // Giữ đơn 5 phút (300 giây)
         private const val VIETQR_BANK_ID = "MB"
-        private const val VIETQR_ACCOUNT_NO = "0987654321"
+        private const val VIETQR_ACCOUNT_NO = "0336281812"
         private const val VIETQR_ACCOUNT_NAME = "SOLESENSE STORE"
     }
 

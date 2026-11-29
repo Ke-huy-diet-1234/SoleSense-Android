@@ -147,7 +147,7 @@ fun ExploreScreen(
     var isSearchFocused by remember { mutableStateOf(false) }
     var selectedBrandId by remember { mutableStateOf("ALL") }
     var selectedCategoryId by remember { mutableStateOf("ALL") }
-    var selectedSortBy by remember { mutableStateOf("POPULAR") } // POPULAR, NEWEST, PRICE_LOW, PRICE_HIGH, RATING_HIGH
+    var selectedSortBy by remember { mutableStateOf("DEFAULT") } // DEFAULT, POPULAR, NEWEST, PRICE_LOW, PRICE_HIGH, RATING_HIGH
     var minPriceFilter by remember { mutableFloatStateOf(0f) }
     var maxPriceFilter by remember { mutableFloatStateOf(6000000f) }
     var minRatingFilter by remember { mutableIntStateOf(0) } // 0 = Tất cả, 5, 4, 3, 2
@@ -228,6 +228,7 @@ fun ExploreScreen(
         }
 
         when (selectedSortBy) {
+            "POPULAR" -> filtered.sortedByDescending { it.rawSoldCount }
             "NEWEST" -> filtered.sortedWith(
                 compareByDescending<ProductModel> { it.badge == ProductBadge.NEW }
                     .thenByDescending { it.createdAtSeconds }
@@ -235,7 +236,7 @@ fun ExploreScreen(
             "PRICE_LOW" -> filtered.sortedBy { it.currentPrice }
             "PRICE_HIGH" -> filtered.sortedByDescending { it.currentPrice }
             "RATING_HIGH" -> filtered.sortedByDescending { it.rating }
-            else -> filtered.sortedByDescending { it.rawSoldCount } // POPULAR
+            else -> filtered // DEFAULT: thứ tự danh mục tự nhiên
         }
     }
 
@@ -410,9 +411,11 @@ fun ExploreScreen(
                         decorationBox = { innerTextField ->
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "Tìm giày, thương hiệu, chạy bộ,...",
+                                    text = "Tìm giày, thương hiệu...",
                                     color = Color(0xFF9CA3AF),
-                                    fontSize = 13.5.sp
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             innerTextField()
@@ -583,14 +586,14 @@ fun ExploreScreen(
                     item(span = { GridItemSpan(2) }) {
                         LazyRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             item {
                                 val isAllSelected = selectedBrandId == "ALL"
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
-                                        .width(62.dp)
+                                        .width(74.dp)
                                         .clickable { selectedBrandId = "ALL" }
                                 ) {
                                     Box(
@@ -615,9 +618,10 @@ fun ExploreScreen(
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = "Tất cả",
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         fontWeight = if (isAllSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                         color = if (isAllSelected) Color(0xFF111827) else Color(0xFF6B7280),
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1
                                     )
                                 }
@@ -639,7 +643,7 @@ fun ExploreScreen(
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
-                                        .width(62.dp)
+                                        .width(74.dp)
                                         .clickable {
                                             selectedBrandId = if (isSelected) "ALL" else brand.brandId
                                         }
@@ -668,9 +672,10 @@ fun ExploreScreen(
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = brand.name,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                         color = if (isSelected) Color(0xFF111827) else Color(0xFF6B7280),
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -712,13 +717,19 @@ fun ExploreScreen(
                                         1.dp,
                                         if (isSelected) Color(0xFFF97316) else Color(0xFFE5E7EB)
                                     ),
-                                    modifier = Modifier.clickable { selectedSortBy = sortCode }
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable {
+                                            selectedSortBy = if (isSelected) "DEFAULT" else sortCode
+                                        }
                                 ) {
                                     Text(
                                         text = sortLabel,
                                         color = if (isSelected) Color(0xFFC2410C) else Color(0xFF4B5563),
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
@@ -832,9 +843,11 @@ fun ExploreScreen(
                                     searchQuery = ""
                                     selectedBrandId = "ALL"
                                     selectedCategoryId = "ALL"
+                                    selectedSortBy = "DEFAULT"
                                     minPriceFilter = 0f
                                     maxPriceFilter = 6000000f
                                     minRatingFilter = 0
+                                    onlyInStockFilter = false
                                 },
                                 shape = RoundedCornerShape(20.dp)
                             ) {
@@ -885,7 +898,7 @@ fun ExploreScreen(
             onReset = {
                 selectedBrandId = "ALL"
                 selectedCategoryId = "ALL"
-                selectedSortBy = "POPULAR"
+                selectedSortBy = "DEFAULT"
                 minPriceFilter = 0f
                 maxPriceFilter = 6000000f
                 minRatingFilter = 0
@@ -1052,6 +1065,7 @@ private fun SortAndFilterBottomSheet(
             )
             Spacer(modifier = Modifier.height(6.dp))
             val sortOptions = listOf(
+                "DEFAULT" to "Mặc định",
                 "POPULAR" to "Phổ biến",
                 "NEWEST" to "Mới nhất",
                 "PRICE_HIGH" to "Giá cao",
@@ -1059,10 +1073,13 @@ private fun SortAndFilterBottomSheet(
             )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sortOptions) { (code, label) ->
+                    val isSortSel = tempSort == code
                     FilterPillOption(
                         label = label,
-                        isSelected = tempSort == code,
-                        onClick = { tempSort = code }
+                        isSelected = isSortSel,
+                        onClick = {
+                            tempSort = if (isSortSel && code != "DEFAULT") "DEFAULT" else code
+                        }
                     )
                 }
             }
