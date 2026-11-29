@@ -1,9 +1,6 @@
 package com.example.solesense.ui.admin.order
 
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,12 +10,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -39,9 +34,12 @@ import com.example.solesense.model.order.OrderItem
 import com.example.solesense.repository.NotificationRepository
 import com.example.solesense.repository.OrderFlowRules
 import com.example.solesense.repository.OrderRepository
+import com.example.solesense.ui.components.DualModeImagePicker
+import com.example.solesense.ui.components.RefundQuickCopyChips
 import com.example.solesense.ui.components.ZoomableImageDialog
-import com.example.solesense.utils.CloudinaryHelper
+import com.example.solesense.ui.components.rememberDualModeImageState
 import com.example.solesense.utils.UserSessionManager
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -53,13 +51,48 @@ private data class StatusBadgeStyle(
     val textColor: Color
 )
 
+private fun sanitizeOrderAdminError(raw: String?, fallback: String): String {
+    val msg = raw?.trim().orEmpty()
+    if (msg.isBlank()) return fallback
+    val technicalTerms = listOf(
+        "cloudinary",
+        "firestore",
+        "transaction",
+        "inventorylog",
+        "demo",
+        "permission_denied",
+        "firebase"
+    )
+    return if (technicalTerms.any { msg.contains(it, ignoreCase = true) }) fallback else msg
+}
+
 private fun resolveAdminPaymentBadge(order: Order): StatusBadgeStyle {
     val methodLabel = if (order.paymentMethod.uppercase() == "QR_CODE") "VietQR" else "COD"
-    return when (order.paymentStatus.uppercase()) {
+    return when (order.paymentStatus.trim().uppercase()) {
+        "AWAITING_BANK_INFO" -> StatusBadgeStyle(
+            label = "$methodLabel • Chờ khách bổ sung STK",
+            bgColor = Color(0xFFFFEDD5),
+            textColor = Color(0xFFC2410C)
+        )
+        "READY_FOR_REFUND" -> StatusBadgeStyle(
+            label = "$methodLabel • Sẵn sàng hoàn tiền",
+            bgColor = Color(0xFFEDE9FE),
+            textColor = Color(0xFF6D28D9)
+        )
         "REFUND_PENDING" -> StatusBadgeStyle(
             label = "$methodLabel • Chờ hoàn tiền",
             bgColor = Color(0xFFFFEDD5),
             textColor = Color(0xFFC2410C)
+        )
+        "REFUND_SENT" -> StatusBadgeStyle(
+            label = "$methodLabel • Đã chuyển tiền hoàn",
+            bgColor = Color(0xFFE0F2FE),
+            textColor = Color(0xFF0369A1)
+        )
+        "REFUND_DISPUTED" -> StatusBadgeStyle(
+            label = "$methodLabel • Khiếu nại hoàn tiền",
+            bgColor = Color(0xFFFEE2E2),
+            textColor = Color(0xFFDC2626)
         )
         "REFUNDED" -> StatusBadgeStyle(
             label = "$methodLabel • Đã hoàn tiền",
@@ -72,7 +105,7 @@ private fun resolveAdminPaymentBadge(order: Order): StatusBadgeStyle {
             textColor = Color(0xFF15803D)
         )
         "CANCELLED", "FAILED" -> StatusBadgeStyle(
-            label = "$methodLabel • Đã hủy TT",
+            label = "$methodLabel • Đã hủy thanh toán",
             bgColor = Color(0xFFFEE2E2),
             textColor = Color(0xFFB91C1C)
         )
@@ -85,21 +118,35 @@ private fun resolveAdminPaymentBadge(order: Order): StatusBadgeStyle {
 }
 
 private fun resolveAdminOrderStatusBadge(order: Order): StatusBadgeStyle {
-    return when (order.orderStatus.uppercase()) {
-        "AWAITING_PAYMENT" -> StatusBadgeStyle("Chờ duyệt QR", Color(0xFFFEF3C7), Color(0xFFD97706))
+    val retUpper = order.returnStatus?.trim()?.uppercase().orEmpty()
+    return when (order.orderStatus.trim().uppercase()) {
+        "AWAITING_PAYMENT" -> StatusBadgeStyle("Chờ duyệt VietQR", Color(0xFFFEF3C7), Color(0xFFD97706))
         "PENDING" -> StatusBadgeStyle("Chờ xác nhận", Color(0xFFE0F2FE), Color(0xFF0284C7))
         "CONFIRMED" -> StatusBadgeStyle("Đã xác nhận", Color(0xFFEDE9FE), Color(0xFF6D28D9))
         "PACKING" -> StatusBadgeStyle("Đang đóng gói", Color(0xFFE0E7FF), Color(0xFF4338CA))
         "SHIPPING", "IN_DELIVERY" -> StatusBadgeStyle("Đang giao hàng", Color(0xFFF1F5F9), Color(0xFF1E293B))
-        "DELIVERED", "COMPLETED" -> StatusBadgeStyle("Đã giao", Color(0xFFDCFCE7), Color(0xFF15803D))
-        "RETURN_REQUESTED" -> StatusBadgeStyle("Yêu cầu Đổi/Trả", Color(0xFFFFEDD5), Color(0xFFC2410C))
-        "RETURN_APPROVED" -> StatusBadgeStyle("Đã duyệt Đổi/Trả", Color(0xFFE0F2FE), Color(0xFF0369A1))
-        "RETURN_PROCESSING" -> StatusBadgeStyle("Kho đã nhận hoàn", Color(0xFFEDE9FE), Color(0xFF6D28D9))
-        "EXCHANGE_SHIPPING" -> StatusBadgeStyle("Đang giao hàng đổi", Color(0xFFE0F2FE), Color(0xFF0284C7))
+        "DELIVERED", "COMPLETED" -> {
+            if (retUpper == "INSPECTION_FAILED") {
+                StatusBadgeStyle("Đã giao • Không đạt kiểm định", Color(0xFFFEE2E2), Color(0xFFB91C1C))
+            } else {
+                StatusBadgeStyle("Đã giao", Color(0xFFDCFCE7), Color(0xFF15803D))
+            }
+        }
+        "RETURN_REQUESTED" -> StatusBadgeStyle("Yêu cầu trả hàng", Color(0xFFFFEDD5), Color(0xFFC2410C))
+        "EXCHANGE_REQUESTED" -> StatusBadgeStyle("Yêu cầu đổi hàng", Color(0xFFE0F2FE), Color(0xFF1D4ED8))
+        "RETURN_APPROVED" -> StatusBadgeStyle("Đã duyệt trả hàng", Color(0xFFE0F2FE), Color(0xFF0369A1))
+        "EXCHANGE_APPROVED" -> StatusBadgeStyle("Đã duyệt đổi hàng", Color(0xFFE0F2FE), Color(0xFF0369A1))
+        "RETURN_PROCESSING" -> StatusBadgeStyle("Đang xử lý trả hàng", Color(0xFFEDE9FE), Color(0xFF6D28D9))
+        "EXCHANGE_PROCESSING" -> StatusBadgeStyle("Đạt kiểm định đổi hàng", Color(0xFFEDE9FE), Color(0xFF6D28D9))
+        "EXCHANGE_SHIPPING" -> StatusBadgeStyle("Đang giao sản phẩm đổi", Color(0xFFE0F2FE), Color(0xFF0284C7))
+        "EXCHANGE_DISPUTED" -> StatusBadgeStyle("Khiếu nại sản phẩm đổi", Color(0xFFFEE2E2), Color(0xFFDC2626))
+        "REFUND_SENT" -> StatusBadgeStyle("Đã chuyển tiền hoàn", Color(0xFFE0F2FE), Color(0xFF0369A1))
+        "REFUND_DISPUTED" -> StatusBadgeStyle("Khiếu nại hoàn tiền", Color(0xFFFEE2E2), Color(0xFFDC2626))
+        "INSPECTION_FAILED" -> StatusBadgeStyle("Không đạt kiểm định", Color(0xFFFEE2E2), Color(0xFFB91C1C))
         "EXCHANGED" -> StatusBadgeStyle("Đã đổi hàng", Color(0xFFDCFCE7), Color(0xFF15803D))
         "RETURNED" -> StatusBadgeStyle("Đã trả & hoàn tiền", Color(0xFFE0F2FE), Color(0xFF0369A1))
         "CANCELLED" -> StatusBadgeStyle("Đã hủy", Color(0xFFFEE2E2), Color(0xFFDC2626))
-        else -> StatusBadgeStyle(order.orderStatus, Color(0xFFF3F4F6), Color(0xFF374151))
+        else -> StatusBadgeStyle("Đang xử lý", Color(0xFFF3F4F6), Color(0xFF374151))
     }
 }
 
@@ -126,18 +173,36 @@ fun AdminOrderManagementScreen(
 
     var selectedOrderForDetail by remember { mutableStateOf<Pair<Order, List<OrderItem>>?>(null) }
     var orderPendingAdminCancel by remember { mutableStateOf<Pair<Order, List<OrderItem>>?>(null) }
-    var orderPendingAdvance by remember { mutableStateOf<Triple<Order, String, String>?>(null) } // Order, nextStatus, actionLabel
+    var orderPendingAdvance by remember { mutableStateOf<Triple<Order, String, String>?>(null) }
     var orderPendingRefundConfirm by remember { mutableStateOf<Order?>(null) }
+    var orderPendingInvalidBank by remember { mutableStateOf<Order?>(null) }
+    var orderPendingBankEscalation by remember { mutableStateOf<Order?>(null) }
     var zoomingProofUrl by remember { mutableStateOf<String?>(null) }
 
     fun refreshOrders() {
         scope.launch {
             isLoading = true
-            orderRepository.getAllOrdersForAdmin().onSuccess { list ->
-                ordersWithItems = list
-                selectedOrderForDetail?.let { (cur, _) ->
-                    selectedOrderForDetail = list.find { it.first.orderId == cur.orderId }
+            orderRepository.getAllOrdersForAdmin().onSuccess { initialList ->
+                val fetchedOrders = initialList.map { it.first }
+                val autoConfirmed = runCatching {
+                    orderRepository.autoConfirmExpiredRefundsAndExchanges(fetchedOrders, emptyList())
+                }.getOrDefault(0)
+
+                val finalList = if (autoConfirmed > 0) {
+                    orderRepository.getAllOrdersForAdmin().getOrDefault(initialList)
+                } else {
+                    initialList
                 }
+                ordersWithItems = finalList
+                selectedOrderForDetail?.let { (cur, _) ->
+                    selectedOrderForDetail = finalList.find { it.first.orderId == cur.orderId }
+                }
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    sanitizeOrderAdminError(err.message, "Không thể tải danh sách đơn hàng lúc này!"),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             isLoading = false
         }
@@ -148,14 +213,17 @@ fun AdminOrderManagementScreen(
     }
 
     val pendingRefundCount = remember(ordersWithItems) {
-        ordersWithItems.count { it.first.paymentStatus.uppercase() == "REFUND_PENDING" }
+        ordersWithItems.count { (order, _) ->
+            order.orderStatus.trim().uppercase() == "CANCELLED" &&
+                OrderFlowRules.isRefundOrderPendingOrActive(order.paymentStatus)
+        }
     }
 
     val filterTabs = remember(pendingRefundCount) {
         listOf(
             "ALL" to "Tất cả",
             "REFUND_PENDING" to if (pendingRefundCount > 0) "Chờ hoàn tiền ($pendingRefundCount)" else "Chờ hoàn tiền",
-            "AWAITING_PAYMENT" to "Chờ duyệt QR",
+            "AWAITING_PAYMENT" to "Chờ duyệt VietQR",
             "PENDING" to "Chờ xác nhận",
             "CONFIRMED" to "Đang chuẩn bị",
             "SHIPPING" to "Đang giao",
@@ -167,16 +235,16 @@ fun AdminOrderManagementScreen(
     val filteredOrders = remember(ordersWithItems, selectedFilter, searchQuery) {
         val q = searchQuery.trim().lowercase()
         ordersWithItems.filter { (order, items) ->
-            val st = order.orderStatus.uppercase()
-            val paySt = order.paymentStatus.uppercase()
+            val st = order.orderStatus.trim().uppercase()
+            val paySt = order.paymentStatus.trim().uppercase()
             val matchTab = when (selectedFilter) {
-                "REFUND_PENDING" -> paySt == "REFUND_PENDING"
+                "REFUND_PENDING" -> st == "CANCELLED" && OrderFlowRules.isRefundOrderPendingOrActive(paySt)
                 "AWAITING_PAYMENT" -> st == "AWAITING_PAYMENT" ||
                     (order.paymentMethod == "QR_CODE" && paySt == "PENDING" && st != "CANCELLED")
                 "PENDING" -> st == "PENDING"
                 "CONFIRMED" -> st in setOf("CONFIRMED", "PACKING")
                 "SHIPPING" -> st in setOf("SHIPPING", "IN_DELIVERY", "EXCHANGE_SHIPPING")
-                "DELIVERED" -> st in setOf("DELIVERED", "COMPLETED", "EXCHANGED", "RETURNED")
+                "DELIVERED" -> st in setOf("DELIVERED", "COMPLETED", "EXCHANGED", "RETURNED", "INSPECTION_FAILED")
                 "CANCELLED" -> st == "CANCELLED"
                 else -> true
             }
@@ -191,6 +259,35 @@ fun AdminOrderManagementScreen(
 
     val numFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+
+    fun triggerBankReminder(order: Order) {
+        scope.launch {
+            processingOrderId = order.orderId
+            val res = orderRepository.remindCustomerBankInfo(
+                orderId = order.orderId,
+                orderCode = order.orderCode,
+                targetUserId = order.userId,
+                returnId = null,
+                staffName = currentUser?.fullName?.ifBlank { "Quản trị viên SoleSense" }
+                    ?: "Quản trị viên SoleSense"
+            )
+            processingOrderId = null
+            res.onSuccess {
+                Toast.makeText(
+                    context,
+                    "Đã gửi thông báo & tin nhắn nhắc khách bổ sung STK!",
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshOrders()
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    sanitizeOrderAdminError(err.message, "Không thể gửi lời nhắc lúc này!"),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     Scaffold(
         containerColor = Color(0xFFF6F7FB),
@@ -208,7 +305,7 @@ fun AdminOrderManagementScreen(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Quản lý Đơn hàng (${ordersWithItems.size})",
+                        text = "Quản lý đơn hàng (${ordersWithItems.size})",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 19.sp
@@ -226,7 +323,6 @@ fun AdminOrderManagementScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // [Ảnh 3] Thanh tìm kiếm luôn gọn trên 1 dòng + nút xóa nhanh
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -316,15 +412,39 @@ fun AdminOrderManagementScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(filteredOrders, key = { it.first.orderId }) { (order, items) ->
-                        val stUpper = order.orderStatus.uppercase()
-                        val payUpper = order.paymentStatus.uppercase()
+                        val stUpper = order.orderStatus.trim().uppercase()
+                        val payUpper = order.paymentStatus.trim().uppercase()
+                        val isCancelledRefundFlow = stUpper == "CANCELLED" &&
+                            OrderFlowRules.isRefundOrderPendingOrActive(payUpper)
+                        val hasCompleteBank = OrderFlowRules.hasCompleteBankInfo(
+                            order.refundBankName,
+                            order.refundAccountNumber,
+                            order.refundAccountHolder
+                        )
+                        val nowSec = Timestamp.now().seconds
+                        val slaBadge = if (isCancelledRefundFlow && !hasCompleteBank) {
+                            OrderFlowRules.getMissingBankSlaBadge(order.updatedAt, nowSec)
+                        } else null
+                        val canRemindBank = OrderFlowRules.canSendBankReminder(order.lastBankReminderAt, nowSec)
+                        val isOver72hMissingBank = isCancelledRefundFlow && !hasCompleteBank &&
+                            (nowSec - order.updatedAt.seconds) >= 72L * 3600
+
                         val isQrUnpaid = order.paymentMethod == "QR_CODE" &&
-                            payUpper !in setOf("SUCCESS", "PAID", "REFUND_PENDING", "REFUNDED") &&
+                            payUpper !in setOf(
+                                "SUCCESS",
+                                "PAID",
+                                "REFUND_PENDING",
+                                "AWAITING_BANK_INFO",
+                                "READY_FOR_REFUND",
+                                "REFUND_SENT",
+                                "REFUND_DISPUTED",
+                                "REFUNDED"
+                            ) &&
                             stUpper != "CANCELLED"
                         val isBusy = processingOrderId == order.orderId
 
                         val nextStatusPair = when {
-                            isQrUnpaid || stUpper == "AWAITING_PAYMENT" -> "CONFIRMED" to "Duyệt QR & Xác nhận"
+                            isQrUnpaid || stUpper == "AWAITING_PAYMENT" -> "CONFIRMED" to "Duyệt VietQR & xác nhận"
                             stUpper == "PENDING" -> "CONFIRMED" to "Xác nhận đơn"
                             stUpper == "CONFIRMED" -> "PACKING" to "Đóng gói"
                             stUpper == "PACKING" -> "SHIPPING" to "Giao vận chuyển"
@@ -340,15 +460,18 @@ fun AdminOrderManagementScreen(
                             shape = RoundedCornerShape(16.dp),
                             color = Color.White,
                             border = BorderStroke(
-                                1.dp,
-                                if (payUpper == "REFUND_PENDING") Color(0xFFFDBA74) else Color(0xFFE5E7EB)
+                                if (payUpper == "REFUND_DISPUTED") 1.5.dp else 1.dp,
+                                when {
+                                    payUpper == "REFUND_DISPUTED" -> Color(0xFFDC2626)
+                                    isCancelledRefundFlow -> Color(0xFFFDBA74)
+                                    else -> Color(0xFFE5E7EB)
+                                }
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { selectedOrderForDetail = order to items }
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                // [Ảnh 3] Hàng 1: Mã đơn bên trái + Thời gian đặt bên phải (Không bao giờ bóp méo badge)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -373,7 +496,6 @@ fun AdminOrderManagementScreen(
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
-                                // [Ảnh 3] Hàng 2: FlowRow chứa Badge Thanh toán & Badge Trạng thái đơn tiếng Việt rõ ràng
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -410,6 +532,25 @@ fun AdminOrderManagementScreen(
                                             softWrap = false
                                         )
                                     }
+
+                                    if (slaBadge != null) {
+                                        val isCriticalSla = slaBadge.contains("3 ngày")
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (isCriticalSla) Color(0xFFFEE2E2) else Color(0xFFFFEDD5))
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "⏱ $slaBadge",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                color = if (isCriticalSla) Color(0xFFDC2626) else Color(0xFFC2410C),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -427,49 +568,31 @@ fun AdminOrderManagementScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Sản phẩm: ${items.joinToString { "${it.productName} (${it.color}, Cỡ ${it.size} x${it.quantity})" }}",
+                                    text = "Sản phẩm: ${items.joinToString { "${it.productName} (${it.color}, cỡ ${it.size} x${it.quantity})" }}",
                                     fontSize = 12.sp,
                                     color = Color(0xFF4B5563),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
 
-                                // [Ảnh 8] Khung thông tin STK hoàn tiền cho đơn REFUND_PENDING
-                                if (payUpper == "REFUND_PENDING") {
+                                // Khối tiến trình hoàn tiền cho đơn hủy VietQR đã thanh toán
+                                if (isCancelledRefundFlow) {
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    val refundAmt = (if (order.refundAmount > 0.0) order.refundAmount else order.totalAmount).toLong()
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color(0xFFFFF7ED),
-                                        border = BorderStroke(1.dp, Color(0xFFFED7AA)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Text(
-                                                text = "Cần hoàn trả: ${numFormat.format(refundAmt)} ₫",
-                                                fontWeight = FontWeight.ExtraBold,
-                                                fontSize = 12.5.sp,
-                                                color = Color(0xFFC2410C)
-                                            )
-                                            if (!order.refundAccountNumber.isNullOrBlank()) {
-                                                Text(
-                                                    text = "STK nhận hoàn: ${order.refundBankName} • ${order.refundAccountNumber} (${order.refundAccountHolder})",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = Color(0xFF7C2D12)
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = "Khách chưa cập nhật STK nhận hoàn (Có thể hoàn về tài khoản chuyển VietQR ban đầu hoặc chờ khách bổ sung)",
-                                                    fontSize = 11.5.sp,
-                                                    color = Color(0xFF9A3412)
-                                                )
-                                            }
-                                        }
-                                    }
+                                    CancelledOrderRefundPanel(
+                                        order = order,
+                                        isAdmin = isAdmin,
+                                        isBusy = isBusy,
+                                        hasCompleteBank = hasCompleteBank,
+                                        canRemindBank = canRemindBank,
+                                        isOver72hMissingBank = isOver72hMissingBank,
+                                        numFormat = numFormat,
+                                        dateFormat = dateFormat,
+                                        onRemindBank = { triggerBankReminder(order) },
+                                        onEscalateTicket = { orderPendingBankEscalation = order },
+                                        onOpenRefundDialog = { orderPendingRefundConfirm = order },
+                                        onReportInvalidBank = { orderPendingInvalidBank = order },
+                                        onZoomProof = { url -> zoomingProofUrl = url }
+                                    )
                                 }
 
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -489,25 +612,6 @@ fun AdminOrderManagementScreen(
                                     )
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (payUpper == "REFUND_PENDING" && isAdmin) {
-                                            Button(
-                                                onClick = { orderPendingRefundConfirm = order },
-                                                enabled = !isBusy,
-                                                shape = RoundedCornerShape(16.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                                modifier = Modifier.height(34.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Xác nhận đã hoàn tiền",
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        }
-
                                         if (canCancel) {
                                             OutlinedButton(
                                                 onClick = { orderPendingAdminCancel = order to items },
@@ -558,12 +662,22 @@ fun AdminOrderManagementScreen(
         }
     }
 
-    // Dialog Xác nhận chuyển trạng thái đơn hàng
+    // Hộp thoại xác nhận chuyển trạng thái đơn hàng
     if (orderPendingAdvance != null) {
         val (order, nextStatus, actionLabel) = orderPendingAdvance!!
-        val stUpper = order.orderStatus.uppercase()
+        val stUpper = order.orderStatus.trim().uppercase()
+        val payUpper = order.paymentStatus.trim().uppercase()
         val isQrUnpaid = order.paymentMethod == "QR_CODE" &&
-            order.paymentStatus.uppercase() !in setOf("SUCCESS", "PAID") &&
+            payUpper !in setOf(
+                "SUCCESS",
+                "PAID",
+                "REFUND_PENDING",
+                "AWAITING_BANK_INFO",
+                "READY_FOR_REFUND",
+                "REFUND_SENT",
+                "REFUND_DISPUTED",
+                "REFUNDED"
+            ) &&
             stUpper != "CANCELLED"
         AlertDialog(
             onDismissRequest = { orderPendingAdvance = null },
@@ -578,7 +692,7 @@ fun AdminOrderManagementScreen(
             text = {
                 Text(
                     text = if (isQrUnpaid || stUpper == "AWAITING_PAYMENT") {
-                        "Bạn xác nhận đã nhận đủ ${numFormat.format(order.totalAmount.toLong())} ₫ chuyển khoản VietQR cho đơn #${order.orderCode} và chuyển sang trạng thái Đã xác nhận?"
+                        "Bạn xác nhận đã nhận đủ ${numFormat.format(order.totalAmount.toLong())} ₫ chuyển khoản VietQR cho đơn #${order.orderCode} và chuyển sang trạng thái đã xác nhận?"
                     } else {
                         "Chuyển trạng thái đơn hàng #${order.orderCode} sang bước tiếp theo ($actionLabel)?"
                     },
@@ -608,7 +722,7 @@ fun AdminOrderManagementScreen(
                             }.onFailure { err ->
                                 Toast.makeText(
                                     context,
-                                    "Lỗi cập nhật: ${err.message}",
+                                    sanitizeOrderAdminError(err.message, "Không thể cập nhật trạng thái đơn hàng!"),
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -628,12 +742,28 @@ fun AdminOrderManagementScreen(
         )
     }
 
-    // Dialog Xem Chi tiết Đơn hàng phía Admin
+    // Hộp thoại xem chi tiết đơn hàng phía quản trị
     if (selectedOrderForDetail != null) {
         val (order, items) = selectedOrderForDetail!!
-        val payUpper = order.paymentStatus.uppercase()
+        val stUpper = order.orderStatus.trim().uppercase()
+        val payUpper = order.paymentStatus.trim().uppercase()
         val payBadge = resolveAdminPaymentBadge(order)
         val orderBadge = resolveAdminOrderStatusBadge(order)
+        val isCancelledRefundFlow = stUpper == "CANCELLED" &&
+            OrderFlowRules.isRefundOrderPendingOrActive(payUpper)
+        val hasCompleteBank = OrderFlowRules.hasCompleteBankInfo(
+            order.refundBankName,
+            order.refundAccountNumber,
+            order.refundAccountHolder
+        )
+        val nowSec = Timestamp.now().seconds
+        val canRemindBank = OrderFlowRules.canSendBankReminder(order.lastBankReminderAt, nowSec)
+        val isOver72hMissingBank = isCancelledRefundFlow && !hasCompleteBank &&
+            (nowSec - order.updatedAt.seconds) >= 72L * 3600
+        val slaBadge = if (isCancelledRefundFlow && !hasCompleteBank) {
+            OrderFlowRules.getMissingBankSlaBadge(order.updatedAt, nowSec)
+        } else null
+
         AlertDialog(
             onDismissRequest = { selectedOrderForDetail = null },
             containerColor = Color.White,
@@ -653,7 +783,15 @@ fun AdminOrderManagementScreen(
                 ) {
                     Text("Trạng thái đơn: ${orderBadge.label}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     Text("Thanh toán: ${payBadge.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = payBadge.textColor)
-                    Text("Người nhận: ${order.receiverName} - ${order.receiverPhone}", fontSize = 13.sp)
+                    if (slaBadge != null) {
+                        Text(
+                            text = "Cảnh báo SLA: $slaBadge",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFDC2626)
+                        )
+                    }
+                    Text("Người nhận: ${order.receiverName} — ${order.receiverPhone}", fontSize = 13.sp)
                     Text("Địa chỉ: ${order.shippingAddress}", fontSize = 12.5.sp, color = Color(0xFF4B5563))
                     if (!order.cancelReason.isNullOrBlank()) {
                         Text(
@@ -664,63 +802,98 @@ fun AdminOrderManagementScreen(
                         )
                     }
 
-                    if (payUpper in setOf("REFUND_PENDING", "REFUNDED")) {
+                    if (isCancelledRefundFlow) {
+                        HorizontalDivider(color = Color(0xFFE5E7EB))
+                        CancelledOrderRefundPanel(
+                            order = order,
+                            isAdmin = isAdmin,
+                            isBusy = processingOrderId == order.orderId,
+                            hasCompleteBank = hasCompleteBank,
+                            canRemindBank = canRemindBank,
+                            isOver72hMissingBank = isOver72hMissingBank,
+                            numFormat = numFormat,
+                            dateFormat = dateFormat,
+                            onRemindBank = { triggerBankReminder(order) },
+                            onEscalateTicket = {
+                                selectedOrderForDetail = null
+                                orderPendingBankEscalation = order
+                            },
+                            onOpenRefundDialog = {
+                                selectedOrderForDetail = null
+                                orderPendingRefundConfirm = order
+                            },
+                            onReportInvalidBank = {
+                                selectedOrderForDetail = null
+                                orderPendingInvalidBank = order
+                            },
+                            onZoomProof = { url -> zoomingProofUrl = url }
+                        )
+                    } else if (payUpper == "REFUNDED") {
                         HorizontalDivider(color = Color(0xFFE5E7EB))
                         val refundAmt = (if (order.refundAmount > 0.0) order.refundAmount else order.totalAmount).toLong()
                         Text(
-                            text = "THÔNG TIN HOÀN TIỀN (${numFormat.format(refundAmt)} ₫)",
+                            text = "Thông tin hoàn tiền (${numFormat.format(refundAmt)} ₫)",
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.5.sp,
-                            color = if (payUpper == "REFUNDED") Color(0xFF0369A1) else Color(0xFFC2410C)
+                            fontSize = 13.sp,
+                            color = Color(0xFF0369A1)
                         )
-                        if (!order.refundAccountNumber.isNullOrBlank()) {
+                        if (!order.refundedToBankSnapshot.isNullOrBlank()) {
+                            Text(
+                                text = "Tài khoản nhận: ${order.refundedToBankSnapshot}",
+                                fontSize = 12.5.sp,
+                                color = Color(0xFF111827)
+                            )
+                        } else if (!order.refundAccountNumber.isNullOrBlank()) {
                             Text(
                                 text = "STK khách nhận hoàn: ${order.refundBankName} • ${order.refundAccountNumber} (${order.refundAccountHolder})",
                                 fontSize = 12.5.sp,
                                 color = Color(0xFF111827)
                             )
-                        } else {
-                            Text(
-                                text = "Khách chưa cập nhật STK nhận hoàn",
-                                fontSize = 12.sp,
-                                color = Color(0xFF9A3412)
-                            )
                         }
-                        if (payUpper == "REFUNDED") {
+                        if (!order.refundTransactionRef.isNullOrBlank()) {
                             Text(
-                                text = "Mã GD hoàn tiền: ${order.refundTransactionRef ?: "N/A"}",
+                                text = "Mã giao dịch hoàn tiền: ${order.refundTransactionRef}",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF15803D)
                             )
-                            order.refundedAt?.let {
-                                Text(
-                                    text = "Thời gian hoàn tiền: ${dateFormat.format(it.toDate())}",
-                                    fontSize = 12.sp,
-                                    color = Color(0xFF4B5563)
-                                )
-                            }
-                            if (!order.refundProofUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = order.refundProofUrl,
-                                    contentDescription = "Chứng từ hoàn tiền",
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(160.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
-                                        .clickable { zoomingProofUrl = order.refundProofUrl },
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
+                        }
+                        order.refundedAt?.let {
+                            Text(
+                                text = "Thời gian hoàn tất: ${dateFormat.format(it.toDate())}",
+                                fontSize = 12.sp,
+                                color = Color(0xFF4B5563)
+                            )
+                        }
+                        if (!order.refundProofUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = order.refundProofUrl,
+                                contentDescription = "Chứng từ hoàn tiền",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
+                                    .clickable { zoomingProofUrl = order.refundProofUrl },
+                                contentScale = ContentScale.Crop
+                            )
+                            Text(
+                                text = "Chạm vào ảnh biên lai để phóng to",
+                                fontSize = 11.sp,
+                                color = Color(0xFF0284C7)
+                            )
                         }
                     }
 
                     HorizontalDivider(color = Color(0xFFE5E7EB))
-                    Text("DANH SÁCH SẢN PHẨM (${items.sumOf { it.quantity }}):", fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp)
+                    Text(
+                        text = "Danh sách sản phẩm (${items.sumOf { it.quantity }}):",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.5.sp
+                    )
                     items.forEach { it ->
                         Text(
-                            text = "• ${it.productName} | Màu ${it.color}, Cỡ ${it.size} (SKU: ${it.skuSnapshot}) | SL: x${it.quantity} = ${numFormat.format((it.unitPrice * it.quantity).toLong())} ₫",
+                            text = "• ${it.productName} | màu ${it.color}, cỡ ${it.size} (SKU: ${it.skuSnapshot}) | SL: x${it.quantity} = ${numFormat.format((it.unitPrice * it.quantity).toLong())} ₫",
                             fontSize = 12.5.sp,
                             color = Color(0xFF111827)
                         )
@@ -729,7 +902,7 @@ fun AdminOrderManagementScreen(
                     Text("Tạm tính: ${numFormat.format(order.subtotal.toLong())} ₫", fontSize = 12.5.sp)
                     Text("Phí vận chuyển: ${numFormat.format(order.shippingFee.toLong())} ₫", fontSize = 12.5.sp)
                     if (order.discount > 0) {
-                        Text("Giảm giá Voucher: -${numFormat.format(order.discount.toLong())} ₫", fontSize = 12.5.sp, color = Color(0xFF16A34A))
+                        Text("Giảm giá voucher: -${numFormat.format(order.discount.toLong())} ₫", fontSize = 12.5.sp, color = Color(0xFF16A34A))
                     }
                     Text(
                         text = "Tổng thanh toán: ${numFormat.format(order.totalAmount.toLong())} ₫",
@@ -740,27 +913,14 @@ fun AdminOrderManagementScreen(
                 }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (order.paymentStatus.uppercase() == "REFUND_PENDING" && isAdmin) {
-                        Button(
-                            onClick = {
-                                selectedOrderForDetail = null
-                                orderPendingRefundConfirm = order
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
-                        ) {
-                            Text("Xác nhận đã hoàn tiền", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    TextButton(onClick = { selectedOrderForDetail = null }) {
-                        Text("Đóng", fontWeight = FontWeight.Bold)
-                    }
+                TextButton(onClick = { selectedOrderForDetail = null }) {
+                    Text("Đóng", fontWeight = FontWeight.Bold)
                 }
             }
         )
     }
 
-    // [Ảnh 8] Dialog Admin Hủy đơn hàng: Phân tách rõ Đơn đã thanh toán VietQR vs Đơn chưa thanh toán
+    // Hộp thoại hủy đơn hàng phía quản trị
     if (orderPendingAdminCancel != null) {
         val (order, items) = orderPendingAdminCancel!!
         val isPaidOrder = remember(order) {
@@ -768,16 +928,16 @@ fun AdminOrderManagementScreen(
         }
         val paidPresetReasons = remember {
             listOf(
-                "Hết hàng tại kho / Hàng lỗi trước khi đóng gói",
+                "Hết hàng tại kho / sản phẩm lỗi trước khi đóng gói",
                 "Hủy theo yêu cầu khách hàng",
-                "Không thể giao hàng / Sai địa chỉ"
+                "Không thể giao hàng / sai địa chỉ"
             )
         }
         val defaultReason = remember(order, isPaidOrder) {
             when {
                 isPaidOrder -> paidPresetReasons.first()
                 order.paymentMethod.uppercase() == "QR_CODE" -> "Chưa nhận được thanh toán chuyển khoản VietQR"
-                else -> "Hủy theo yêu cầu khách hàng / Không liên hệ được người nhận"
+                else -> "Hủy theo yêu cầu khách hàng / không liên hệ được người nhận"
             }
         }
         var cancelReasonInput by remember(order.orderId) { mutableStateOf(defaultReason) }
@@ -807,7 +967,7 @@ fun AdminOrderManagementScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "⚠️ Đơn đã thanh toán VietQR ${numFormat.format(order.totalAmount.toLong())} ₫. Hủy đơn sẽ chuyển sang trạng thái Chờ hoàn tiền và bắt buộc hoàn trả tiền cho khách!",
+                                text = "⚠️ Đơn đã thanh toán VietQR ${numFormat.format(order.totalAmount.toLong())} ₫. Hủy đơn sẽ chuyển sang mục chờ hoàn tiền và gửi thông báo mời khách bổ sung STK ngân hàng!",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFC2410C),
@@ -843,7 +1003,7 @@ fun AdminOrderManagementScreen(
                         }
                     } else {
                         Text(
-                            text = "Tồn kho của các sản phẩm trong đơn sẽ được hoàn trả tự động và gửi thông báo tới khách hàng.",
+                            text = "Tồn kho của các sản phẩm trong đơn sẽ được cộng lại tự động và gửi thông báo tới khách hàng.",
                             fontSize = 13.sp,
                             color = Color(0xFF4B5563)
                         )
@@ -869,7 +1029,7 @@ fun AdminOrderManagementScreen(
                                 onCheckedChange = { confirmedPaidRefundObligation = it }
                             )
                             Text(
-                                text = "Tôi xác nhận chuyển đơn này sang danh sách Chờ hoàn tiền (${numFormat.format(order.totalAmount.toLong())} ₫).",
+                                text = "Tôi xác nhận chuyển đơn này sang danh sách chờ hoàn tiền (${numFormat.format(order.totalAmount.toLong())} ₫).",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF7C2D12)
@@ -891,26 +1051,30 @@ fun AdminOrderManagementScreen(
                                 reason = reason,
                                 isAdminOverride = true
                             ).onSuccess {
-                                val updatedOrderSnapshot = if (isPaidOrder) {
-                                    order.copy(
-                                        orderStatus = "CANCELLED",
-                                        paymentStatus = "REFUND_PENDING",
-                                        refundAmount = order.totalAmount
-                                    )
-                                } else {
-                                    order.copy(
-                                        orderStatus = "CANCELLED",
-                                        paymentStatus = "CANCELLED"
-                                    )
-                                }
+                                val hasValidBank = OrderFlowRules.hasCompleteBankInfo(
+                                    order.refundBankName,
+                                    order.refundAccountNumber,
+                                    order.refundAccountHolder
+                                )
+                                val cancelOutcome = OrderFlowRules.resolveCancelOutcome(
+                                    paymentMethod = order.paymentMethod,
+                                    paymentStatus = order.paymentStatus,
+                                    totalAmount = order.totalAmount,
+                                    hasBankInfo = hasValidBank
+                                )
+                                val updatedOrderSnapshot = order.copy(
+                                    orderStatus = cancelOutcome.orderStatus,
+                                    paymentStatus = cancelOutcome.orderPaymentStatus,
+                                    refundAmount = cancelOutcome.refundAmount
+                                )
                                 notificationRepository.notifyOrderCancelled(
                                     order = updatedOrderSnapshot,
-                                    reason = "Đơn hàng #${order.orderCode} đã bị hủy bởi cửa hàng (Lý do: $reason)."
+                                    reason = "Đơn hàng #${order.orderCode} đã bị hủy bởi cửa hàng (lý do: $reason)."
                                 )
                                 Toast.makeText(
                                     context,
                                     if (isPaidOrder) {
-                                        "Đã hủy đơn #${order.orderCode} & chuyển sang Chờ hoàn tiền!"
+                                        "Đã hủy đơn #${order.orderCode} & chuyển sang chờ hoàn tiền!"
                                     } else {
                                         "Đã hủy đơn #${order.orderCode} & hoàn kho!"
                                     },
@@ -918,7 +1082,11 @@ fun AdminOrderManagementScreen(
                                 ).show()
                                 refreshOrders()
                             }.onFailure { err ->
-                                Toast.makeText(context, "Lỗi hủy đơn: ${err.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    context,
+                                    sanitizeOrderAdminError(err.message, "Không thể hủy đơn hàng lúc này!"),
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                             processingOrderId = null
                         }
@@ -927,7 +1095,7 @@ fun AdminOrderManagementScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
                 ) {
                     Text(
-                        text = if (isPaidOrder) "Xác nhận hủy & Chờ hoàn tiền" else "Xác nhận hủy đơn",
+                        text = if (isPaidOrder) "Xác nhận hủy & chờ hoàn tiền" else "Xác nhận hủy đơn",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -940,22 +1108,23 @@ fun AdminOrderManagementScreen(
         )
     }
 
-    // [Ảnh 8] Dialog Xác nhận đã hoàn tiền (kèm upload ảnh chứng từ Cloudinary + bước xác nhận lần 2)
+    // Hộp thoại chuyển khoản hoàn tiền đơn hủy VietQR (bắt buộc biên lai + xác nhận 2 bước)
     if (orderPendingRefundConfirm != null) {
         val targetOrder = orderPendingRefundConfirm!!
-        val refundAmt = (if (targetOrder.refundAmount > 0.0) targetOrder.refundAmount else targetOrder.totalAmount)
+        val refundAmt = if (targetOrder.refundAmount > 0.0) targetOrder.refundAmount else targetOrder.totalAmount
+        val hasCompleteBank = OrderFlowRules.hasCompleteBankInfo(
+            targetOrder.refundBankName,
+            targetOrder.refundAccountNumber,
+            targetOrder.refundAccountHolder
+        )
+        val isDisputeUpdate = targetOrder.paymentStatus.equals("REFUND_DISPUTED", ignoreCase = true)
+
+        val proofImageState = rememberDualModeImageState(key = targetOrder.orderId)
         var transactionRefInput by remember(targetOrder.orderId) { mutableStateOf("") }
-        var proofUri by remember(targetOrder.orderId) { mutableStateOf<Uri?>(null) }
         var isSubmittingRefund by remember(targetOrder.orderId) { mutableStateOf(false) }
         var showFinalConfirmStep by remember(targetOrder.orderId) { mutableStateOf(false) }
 
-        val proofPicker = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.GetContent()
-        ) { uri: Uri? ->
-            if (uri != null) {
-                proofUri = uri
-            }
-        }
+        val proofValidationError = proofImageState.validateBeforeConfirm(required = true)
 
         if (showFinalConfirmStep) {
             AlertDialog(
@@ -963,7 +1132,7 @@ fun AdminOrderManagementScreen(
                 containerColor = Color.White,
                 title = {
                     Text(
-                        text = "Xác nhận hoàn tất hoàn tiền?",
+                        text = "Xác nhận chuyển khoản hoàn tiền?",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 17.sp
                     )
@@ -977,13 +1146,23 @@ fun AdminOrderManagementScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "• Mã giao dịch: ${transactionRefInput.trim()}",
-                            fontSize = 13.sp,
+                            text = "• Thụ hưởng: ${targetOrder.refundBankName} — ${targetOrder.refundAccountNumber} (${targetOrder.refundAccountHolder})",
+                            fontSize = 12.5.sp,
                             color = Color(0xFF374151)
                         )
                         Text(
-                            text = "• Chứng từ đính kèm: ${if (proofUri != null) "Có ảnh biên lai chuyển khoản" else "Không đính kèm ảnh"}",
+                            text = "• Mã giao dịch: ${transactionRefInput.trim().ifBlank { "Không nhập (đối chiếu qua biên lai)" }}",
                             fontSize = 12.5.sp,
+                            color = Color(0xFF374151)
+                        )
+                        Text(
+                            text = "• Biên lai: ${proofImageState.describeSourceForConfirmation()}",
+                            fontSize = 12.5.sp,
+                            color = Color(0xFF4B5563)
+                        )
+                        Text(
+                            text = "Khách hàng sẽ nhận được ảnh biên lai để xác nhận nhận tiền (tự động hoàn tất sau 72 giờ nếu không có khiếu nại).",
+                            fontSize = 12.sp,
                             color = Color(0xFF4B5563)
                         )
                     }
@@ -993,46 +1172,52 @@ fun AdminOrderManagementScreen(
                         onClick = {
                             scope.launch {
                                 isSubmittingRefund = true
-                                var uploadedProofUrl: String? = null
-                                if (proofUri != null) {
-                                    val upRes = CloudinaryHelper.uploadImageUri(context, proofUri!!)
-                                    if (upRes.isFailure) {
-                                        isSubmittingRefund = false
-                                        Toast.makeText(
-                                            context,
-                                            "Không thể tải ảnh biên lai lên. Vui lòng kiểm tra kết nối mạng và thử lại!",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                        return@launch
-                                    }
-                                    uploadedProofUrl = upRes.getOrNull()
+                                val resolvedProof = proofImageState.resolveFinalImageUrl(
+                                    context = context,
+                                    filePrefix = "order_refund_proof"
+                                )
+                                val uploadedProofUrl = resolvedProof.getOrNull()?.trim().orEmpty()
+                                if (resolvedProof.isFailure || uploadedProofUrl.isBlank()) {
+                                    isSubmittingRefund = false
+                                    Toast.makeText(
+                                        context,
+                                        sanitizeOrderAdminError(
+                                            resolvedProof.exceptionOrNull()?.message,
+                                            "Không thể tải ảnh biên lai lên. Vui lòng kiểm tra kết nối mạng và thử lại!"
+                                        ),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    return@launch
                                 }
 
-                                val res = orderRepository.adminConfirmOrderRefund(
+                                val res = orderRepository.adminSendOrderRefundWithTransaction(
                                     orderId = targetOrder.orderId,
                                     adminUid = adminUid,
+                                    proofImageUrl = uploadedProofUrl,
                                     transactionRef = transactionRefInput.trim(),
-                                    proofImageUrl = uploadedProofUrl
+                                    expectedBankName = targetOrder.refundBankName.orEmpty(),
+                                    expectedAccountNumber = targetOrder.refundAccountNumber.orEmpty()
                                 )
                                 isSubmittingRefund = false
                                 res.onSuccess {
-                                    notificationRepository.notifyOrderRefunded(
+                                    notificationRepository.notifyOrderRefundSent(
                                         order = targetOrder,
-                                        transactionRef = transactionRefInput.trim(),
-                                        refundAmount = refundAmt
+                                        refundAmount = refundAmt,
+                                        transactionRef = transactionRefInput.trim().ifBlank { null },
+                                        proofImageUrl = uploadedProofUrl
                                     )
                                     showFinalConfirmStep = false
                                     orderPendingRefundConfirm = null
                                     Toast.makeText(
                                         context,
-                                        "Đã xác nhận hoàn tiền đơn #${targetOrder.orderCode} thành công!",
+                                        "Đã gửi biên lai hoàn tiền đơn #${targetOrder.orderCode}!",
                                         Toast.LENGTH_SHORT
                                     ).show()
                                     refreshOrders()
                                 }.onFailure { err ->
                                     Toast.makeText(
                                         context,
-                                        "Lỗi xác nhận hoàn tiền: ${err.message}",
+                                        sanitizeOrderAdminError(err.message, "Không thể xác nhận hoàn tiền lúc này!"),
                                         Toast.LENGTH_LONG
                                     ).show()
                                 }
@@ -1042,7 +1227,7 @@ fun AdminOrderManagementScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
                     ) {
                         Text(
-                            text = if (isSubmittingRefund) "Đang lưu..." else "Đồng ý & Hoàn tất",
+                            text = if (isSubmittingRefund) "Đang lưu..." else "Đồng ý & gửi biên lai",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -1058,13 +1243,21 @@ fun AdminOrderManagementScreen(
             )
         } else {
             AlertDialog(
-                onDismissRequest = { if (!isSubmittingRefund) orderPendingRefundConfirm = null },
+                onDismissRequest = {
+                    if (!isSubmittingRefund && !proofImageState.isUploading) {
+                        orderPendingRefundConfirm = null
+                    }
+                },
                 containerColor = Color.White,
                 title = {
                     Text(
-                        text = "Hoàn tiền đơn #${targetOrder.orderCode}",
+                        text = if (isDisputeUpdate) {
+                            "Cập nhật biên lai bổ sung #${targetOrder.orderCode}"
+                        } else {
+                            "Xác nhận chuyển khoản hoàn tiền #${targetOrder.orderCode}"
+                        },
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.5.sp
+                        fontSize = 17.sp
                     )
                 },
                 text = {
@@ -1074,123 +1267,263 @@ fun AdminOrderManagementScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFFFF7ED),
-                            border = BorderStroke(1.dp, Color(0xFFFED7AA)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                        if (!hasCompleteBank) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFFFF7ED),
+                                border = BorderStroke(1.5.dp, Color(0xFFF97316)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Số tiền hoàn: ${numFormat.format(refundAmt.toLong())} ₫",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.sp,
-                                    color = Color(0xFFC2410C)
+                                    text = "⚠️ Khách hàng chưa cung cấp STK ngân hàng hợp lệ. Không thể chuyển khoản hoàn tiền cho tới khi khách bổ sung STK.",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFC2410C),
+                                    modifier = Modifier.padding(12.dp)
                                 )
-                                if (!targetOrder.refundAccountNumber.isNullOrBlank()) {
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFFFF7ED),
+                                border = BorderStroke(1.dp, Color(0xFFFED7AA)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = "Số tiền hoàn: ${numFormat.format(refundAmt.toLong())} ₫",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp,
+                                        color = Color(0xFFC2410C)
+                                    )
                                     Text(
                                         text = "Ngân hàng: ${targetOrder.refundBankName}",
                                         fontSize = 12.5.sp,
                                         color = Color(0xFF111827)
                                     )
                                     Text(
-                                        text = "Số TK: ${targetOrder.refundAccountNumber}",
+                                        text = "STK thụ hưởng: ${targetOrder.refundAccountNumber}",
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFF111827)
                                     )
                                     Text(
-                                        text = "Chủ TK: ${targetOrder.refundAccountHolder}",
+                                        text = "Chủ tài khoản: ${targetOrder.refundAccountHolder}",
                                         fontSize = 12.5.sp,
                                         color = Color(0xFF111827)
                                     )
-                                } else {
-                                    Text(
-                                        text = "Khách chưa cập nhật STK nhận hoàn (Hoàn về tài khoản VietQR gốc của khách).",
-                                        fontSize = 12.sp,
-                                        color = Color(0xFF9A3412)
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    RefundQuickCopyChips(
+                                        accountNumber = targetOrder.refundAccountNumber.orEmpty(),
+                                        refundAmountLong = refundAmt.toLong(),
+                                        orderCode = targetOrder.orderCode
                                     )
                                 }
                             }
-                        }
 
-                        OutlinedTextField(
-                            value = transactionRefInput,
-                            onValueChange = { transactionRefInput = it },
-                            label = { Text("Mã giao dịch chuyển khoản (FT/UNC) *") },
-                            placeholder = { Text("VD: FT26331998877") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                            DualModeImagePicker(
+                                state = proofImageState,
+                                label = "Ảnh biên lai chuyển khoản *",
+                                filePrefix = "order_refund_proof",
+                                helperText = "Bắt buộc đính kèm ảnh chụp màn hình chuyển khoản thành công",
+                                enabled = !isSubmittingRefund
+                            )
 
-                        Text(
-                            text = "Ảnh biên lai chuyển khoản (Tùy chọn):",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF374151)
-                        )
-
-                        if (proofUri != null) {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                AsyncImage(
-                                    model = proofUri,
-                                    contentDescription = "Biên lai chuyển khoản",
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(150.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
-                                IconButton(
-                                    onClick = { proofUri = null },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(6.dp)
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xCC111827))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Xóa ảnh",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = { proofPicker.launch("image/*") },
-                                shape = RoundedCornerShape(12.dp),
+                            OutlinedTextField(
+                                value = transactionRefInput,
+                                onValueChange = { transactionRefInput = it },
+                                label = { Text("Mã giao dịch ngân hàng (tùy chọn)") },
+                                placeholder = { Text("Không bắt buộc — nhập thêm nếu trên biên lai có mã FT/Ref") },
+                                singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Đính kèm ảnh biên lai từ thiết bị", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                            }
+                            )
                         }
                     }
                 },
                 confirmButton = {
                     Button(
                         onClick = { showFinalConfirmStep = true },
-                        enabled = transactionRefInput.trim().isNotEmpty(),
+                        enabled = hasCompleteBank &&
+                            proofValidationError == null &&
+                            !isSubmittingRefund &&
+                            !proofImageState.isUploading,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
                     ) {
                         Text("Tiếp tục xác nhận", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { orderPendingRefundConfirm = null }) {
+                    TextButton(
+                        onClick = { orderPendingRefundConfirm = null },
+                        enabled = !isSubmittingRefund && !proofImageState.isUploading
+                    ) {
                         Text("Đóng")
                     }
                 }
             )
         }
+    }
+
+    // Hộp thoại báo sai STK / mở khóa cho khách nhập lại STK trên đơn hủy VietQR
+    if (orderPendingInvalidBank != null) {
+        val targetOrder = orderPendingInvalidBank!!
+        val presetReasons = remember {
+            listOf(
+                "Tên chủ tài khoản không khớp trên ngân hàng",
+                "Số tài khoản thụ hưởng không tồn tại hoặc tạm khóa",
+                "Ngân hàng từ chối lệnh chuyển khoản hoàn tiền"
+            )
+        }
+        var reasonInput by remember(targetOrder.orderId) { mutableStateOf(presetReasons.first()) }
+        val isBusy = processingOrderId == targetOrder.orderId
+
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) orderPendingInvalidBank = null },
+            containerColor = Color.White,
+            title = {
+                Text("Báo sai STK & mở khóa cho khách sửa", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Đơn #${targetOrder.orderCode} sẽ chuyển về trạng thái chờ khách bổ sung STK, mở khóa biểu mẫu ngân hàng và gửi thông báo hướng dẫn khách nhập lại chính xác.",
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF4B5563)
+                    )
+                    presetReasons.forEach { preset ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { reasonInput = preset }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = reasonInput == preset,
+                                onClick = { reasonInput = preset }
+                            )
+                            Text(text = preset, fontSize = 12.5.sp, color = Color(0xFF111827))
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reasonInput,
+                        onValueChange = { reasonInput = it },
+                        label = { Text("Lý do cụ thể gửi tới khách *") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleanReason = reasonInput.trim()
+                        scope.launch {
+                            processingOrderId = targetOrder.orderId
+                            val res = orderRepository.reportInvalidRefundBankInfo(
+                                orderId = targetOrder.orderId,
+                                returnId = null,
+                                reason = cleanReason,
+                                staffId = adminUid
+                            )
+                            processingOrderId = null
+                            res.onSuccess {
+                                orderPendingInvalidBank = null
+                                Toast.makeText(
+                                    context,
+                                    "Đã mở khóa & thông báo khách sửa lại STK đơn #${targetOrder.orderCode}!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                refreshOrders()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    sanitizeOrderAdminError(err.message, "Không thể mở khóa STK lúc này!"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    enabled = !isBusy && reasonInput.trim().isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) {
+                    Text("Xác nhận gửi & mở khóa", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { orderPendingInvalidBank = null }, enabled = !isBusy) {
+                    Text("Đóng")
+                }
+            }
+        )
+    }
+
+    // Hộp thoại tạo phiếu CSKH ưu tiên cao khi đơn hủy chờ hoàn tiền quá 3 ngày chưa có STK
+    if (orderPendingBankEscalation != null) {
+        val targetOrder = orderPendingBankEscalation!!
+        val isBusy = processingOrderId == targetOrder.orderId
+
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) orderPendingBankEscalation = null },
+            containerColor = Color.White,
+            title = {
+                Text("Tạo phiếu CSKH ưu tiên cao?", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            },
+            text = {
+                Text(
+                    text = "Đơn #${targetOrder.orderCode} đã quá 3 ngày chờ bổ sung STK nhận hoàn tiền. Hệ thống sẽ tạo phiếu hỗ trợ ưu tiên cao và gửi tin nhắn tại phòng chat CSKH để chuyên viên liên hệ trực tiếp với ${targetOrder.receiverName} (${targetOrder.receiverPhone}).",
+                    fontSize = 13.sp,
+                    color = Color(0xFF374151)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            processingOrderId = targetOrder.orderId
+                            val res = orderRepository.createBankEscalationSupportTicket(
+                                orderId = targetOrder.orderId,
+                                orderCode = targetOrder.orderCode,
+                                targetUserId = targetOrder.userId,
+                                customerName = targetOrder.receiverName,
+                                receiverPhone = targetOrder.receiverPhone
+                            )
+                            processingOrderId = null
+                            res.onSuccess {
+                                orderPendingBankEscalation = null
+                                Toast.makeText(
+                                    context,
+                                    "Đã tạo phiếu CSKH ưu tiên cao cho đơn #${targetOrder.orderCode}!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    sanitizeOrderAdminError(err.message, "Không thể tạo phiếu hỗ trợ lúc này!"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) {
+                    Text("Tạo phiếu ngay", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { orderPendingBankEscalation = null }, enabled = !isBusy) {
+                    Text("Đóng")
+                }
+            }
+        )
     }
 
     zoomingProofUrl?.let { url ->
@@ -1199,5 +1532,402 @@ fun AdminOrderManagementScreen(
             onDismiss = { zoomingProofUrl = null },
             contentDescription = "Chứng từ hoàn tiền"
         )
+    }
+}
+
+@Composable
+private fun CancelledOrderRefundPanel(
+    order: Order,
+    isAdmin: Boolean,
+    isBusy: Boolean,
+    hasCompleteBank: Boolean,
+    canRemindBank: Boolean,
+    isOver72hMissingBank: Boolean,
+    numFormat: NumberFormat,
+    dateFormat: SimpleDateFormat,
+    onRemindBank: () -> Unit,
+    onEscalateTicket: () -> Unit,
+    onOpenRefundDialog: () -> Unit,
+    onReportInvalidBank: () -> Unit,
+    onZoomProof: (String) -> Unit
+) {
+    val payUpper = order.paymentStatus.trim().uppercase()
+    val refundAmt = (if (order.refundAmount > 0.0) order.refundAmount else order.totalAmount).toLong()
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            // 1. Đã chuyển khoản hoàn tiền -> Chờ khách xác nhận hoặc tự động chốt sau 72h
+            payUpper == "REFUND_SENT" -> {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFF0F9FF),
+                    border = BorderStroke(1.dp, Color(0xFFBAE6FD)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "Đã chuyển khoản hoàn tiền: ${numFormat.format(refundAmt)} ₫",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.5.sp,
+                            color = Color(0xFF0369A1)
+                        )
+                        Text(
+                            text = "Đang chờ khách hàng xác nhận đã nhận tiền",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF075985)
+                        )
+                        if (!order.refundedToBankSnapshot.isNullOrBlank()) {
+                            Text(
+                                text = "Tài khoản nhận: ${order.refundedToBankSnapshot}",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF334155)
+                            )
+                        }
+                        if (!order.refundTransactionRef.isNullOrBlank()) {
+                            Text(
+                                text = "Mã giao dịch: ${order.refundTransactionRef}",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF334155)
+                            )
+                        }
+                        order.refundAutoConfirmAt?.let { autoTs ->
+                            Text(
+                                text = "Hạn tự động hoàn tất 72h: ${dateFormat.format(autoTs.toDate())}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0284C7)
+                            )
+                        }
+                        if (!order.refundProofUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = order.refundProofUrl,
+                                contentDescription = "Biên lai hoàn tiền",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(135.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, Color(0xFFBAE6FD), RoundedCornerShape(8.dp))
+                                    .clickable { onZoomProof(order.refundProofUrl) },
+                                contentScale = ContentScale.Crop
+                            )
+                            Text(
+                                text = "Chạm vào ảnh biên lai để phóng to",
+                                fontSize = 11.sp,
+                                color = Color(0xFF0284C7)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Khách hàng khiếu nại khoản hoàn tiền (REFUND_DISPUTED)
+            payUpper == "REFUND_DISPUTED" -> {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFEF2F2),
+                    border = BorderStroke(1.2.dp, Color(0xFFDC2626)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "⚠️ Khiếu nại hoàn tiền (${numFormat.format(refundAmt)} ₫)",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.5.sp,
+                            color = Color(0xFFB91C1C)
+                        )
+                        Text(
+                            text = "Lý do: ${order.refundDisputeReason?.takeIf { it.isNotBlank() } ?: "Khách báo chưa nhận được khoản hoàn tiền"}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF991B1B)
+                        )
+                        if (!order.refundDisputeNote.isNullOrBlank()) {
+                            Text(
+                                text = "Ghi chú khách: ${order.refundDisputeNote}",
+                                fontSize = 12.sp,
+                                color = Color(0xFF7F1D1D)
+                            )
+                        }
+                        if (hasCompleteBank) {
+                            Text(
+                                text = "STK hiện tại: ${order.refundBankName} • ${order.refundAccountNumber} (${order.refundAccountHolder})",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF374151)
+                            )
+                        }
+                        if (!order.refundProofUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = order.refundProofUrl,
+                                contentDescription = "Biên lai hiện có",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(130.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                    .clickable { onZoomProof(order.refundProofUrl) },
+                                contentScale = ContentScale.Crop
+                            )
+                            Text(
+                                text = "Biên lai hiện có (chạm để phóng to)",
+                                fontSize = 11.sp,
+                                color = Color(0xFFB91C1C)
+                            )
+                        }
+                    }
+                }
+
+                if (!hasCompleteBank) {
+                    MissingOrderBankGateActions(
+                        refundAmtFormatted = numFormat.format(refundAmt),
+                        bankErrorNote = order.bankErrorNote,
+                        canRemindBank = canRemindBank,
+                        isOver72hMissingBank = isOver72hMissingBank,
+                        isBusy = isBusy,
+                        onRemindBank = onRemindBank,
+                        onEscalateTicket = onEscalateTicket
+                    )
+                } else if (isAdmin) {
+                    Button(
+                        onClick = onOpenRefundDialog,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                    ) {
+                        Text(
+                            text = "Cập nhật biên lai bổ sung",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onReportInvalidBank,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFFDC2626)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(35.dp)
+                    ) {
+                        Text(
+                            text = "Mở khóa cho khách sửa STK",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            // 3. Chưa có STK hợp lệ (AWAITING_BANK_INFO hoặc legacy thiếu STK) -> KHÓA CỨNG nút hoàn tiền
+            payUpper == "AWAITING_BANK_INFO" || !hasCompleteBank -> {
+                MissingOrderBankGateActions(
+                    refundAmtFormatted = numFormat.format(refundAmt),
+                    bankErrorNote = order.bankErrorNote,
+                    canRemindBank = canRemindBank,
+                    isOver72hMissingBank = isOver72hMissingBank,
+                    isBusy = isBusy,
+                    onRemindBank = onRemindBank,
+                    onEscalateTicket = onEscalateTicket
+                )
+            }
+
+            // 4. Đã có đủ STK hợp lệ (READY_FOR_REFUND / REFUND_PENDING) -> Sẵn sàng chuyển khoản & đính biên lai
+            else -> {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFFF7ED),
+                    border = BorderStroke(1.dp, Color(0xFFFED7AA)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "Cần hoàn trả: ${numFormat.format(refundAmt)} ₫",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.5.sp,
+                            color = Color(0xFFC2410C)
+                        )
+                        Text(
+                            text = "STK nhận hoàn: ${order.refundBankName} • ${order.refundAccountNumber} (${order.refundAccountHolder})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF7C2D12)
+                        )
+                    }
+                }
+
+                if (isAdmin) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenRefundDialog,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .height(36.dp)
+                        ) {
+                            Text(
+                                text = "Chuyển khoản & đính biên lai",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onReportInvalidBank,
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFFDC2626)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(36.dp)
+                        ) {
+                            Text(
+                                text = "Báo sai STK",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissingOrderBankGateActions(
+    refundAmtFormatted: String,
+    bankErrorNote: String?,
+    canRemindBank: Boolean,
+    isOver72hMissingBank: Boolean,
+    isBusy: Boolean,
+    onRemindBank: () -> Unit,
+    onEscalateTicket: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color(0xFFFFF7ED),
+            border = BorderStroke(1.2.dp, Color(0xFFF97316)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Cần hoàn trả: $refundAmtFormatted ₫",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 12.5.sp,
+                    color = Color(0xFFC2410C)
+                )
+                Text(
+                    text = "⚠️ Khách hàng chưa cung cấp STK ngân hàng hợp lệ. Không thể chuyển khoản hoàn tiền cho tới khi khách bổ sung STK.",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF9A3412)
+                )
+                if (!bankErrorNote.isNullOrBlank()) {
+                    Text(
+                        text = "Lý do báo sửa STK gần nhất: $bankErrorNote",
+                        fontSize = 11.5.sp,
+                        color = Color(0xFFDC2626)
+                    )
+                }
+            }
+        }
+
+        Button(
+            onClick = {},
+            enabled = false,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(35.dp)
+        ) {
+            Text(
+                text = "🔒 Hoàn tiền đã khóa (chờ khách bổ sung STK)",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        OutlinedButton(
+            onClick = onRemindBank,
+            enabled = canRemindBank && !isBusy,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(
+                1.dp,
+                if (canRemindBank) Color(0xFFEA580C) else Color(0xFFD1D5DB)
+            ),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = if (canRemindBank) Color(0xFFC2410C) else Color(0xFF9CA3AF)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(35.dp)
+        ) {
+            Text(
+                text = if (canRemindBank) {
+                    "🔔 Nhắc khách bổ sung STK"
+                } else {
+                    "Đã nhắc gần đây (chờ đủ 6 giờ)"
+                },
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        if (isOver72hMissingBank) {
+            Button(
+                onClick = onEscalateTicket,
+                enabled = !isBusy,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(35.dp)
+            ) {
+                Text(
+                    text = "Tạo phiếu CSKH ưu tiên cao",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }
