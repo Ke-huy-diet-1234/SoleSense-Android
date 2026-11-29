@@ -26,16 +26,82 @@ service cloud.firestore {
       return isSignedIn()
         && getUserData().role == "SUPPORT"
         && getUserData().status != "BLOCKED"
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(["orderStatus", "returnStatus", "activeReturnId", "completedAt", "updatedAt"])
-        && request.resource.data.orderStatus in [
-             "DELIVERED",
-             "RETURN_REQUESTED",
-             "RETURN_APPROVED",
-             "RETURN_PROCESSING",
-             "EXCHANGE_SHIPPING",
-             "EXCHANGED"
-           ];
+        && (
+          // 1. Nhắc khách bổ sung STK (áp dụng được cho cả đơn hủy QR lẫn đơn trả hàng)
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["lastBankReminderAt", "updatedAt"])
+          || (
+            // 2. Vận hành Đổi / Trả hàng (Duyệt, Kiểm định kho, Xuất đổi, Chuyển đổi->trả):
+            // Tuyệt đối KHÔNG được chạm vào paymentStatus, biên lai chuyển khoản hay xác nhận hoàn tiền tài chính
+            !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny([
+                "paymentStatus",
+                "refundProofUrl",
+                "refundTransactionRef",
+                "refundSentAt",
+                "refundedAt",
+                "refundedToBankSnapshot",
+                "refundConfirmSource"
+              ])
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                "orderStatus",
+                "returnStatus",
+                "activeReturnId",
+                "refundAmount",
+                "refundBankName",
+                "refundAccountNumber",
+                "refundAccountHolder",
+                "bankInfoLocked",
+                "bankErrorNote",
+                "lastBankReminderAt",
+                "completedAt",
+                "updatedAt"
+              ])
+            && request.resource.data.orderStatus in [
+                "DELIVERED",
+                "RETURN_REQUESTED",
+                "EXCHANGE_REQUESTED",
+                "RETURN_APPROVED",
+                "EXCHANGE_APPROVED",
+                "RETURN_PROCESSING",
+                "EXCHANGE_PROCESSING",
+                "EXCHANGE_SHIPPING",
+                "EXCHANGE_DISPUTED",
+                "EXCHANGED"
+              ]
+          )
+        );
+    }
+
+    function isCustomerValidOrderUpdate() {
+      return isNotBlocked()
+        && resource.data.userId == request.auth.uid
+        // Khách hàng tuyệt đối không được tự ghi hoặc sửa chứng từ chuyển khoản của Admin
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(["refundProofUrl", "refundTransactionRef", "refundSentAt", "refundedToBankSnapshot"])
+        // Khách hàng không bao giờ được tự nhảy sang REFUND_SENT
+        && !(request.resource.data.paymentStatus == "REFUND_SENT" && resource.data.paymentStatus != "REFUND_SENT")
+        && !(request.resource.data.orderStatus == "REFUND_SENT" && resource.data.orderStatus != "REFUND_SENT")
+        // Khách hàng chỉ được xác nhận sang REFUNDED / RETURNED khi cửa hàng ĐÃ gửi hoàn tiền (REFUND_SENT / REFUND_DISPUTED)
+        && !(
+          request.resource.data.paymentStatus == "REFUNDED"
+          && !(resource.data.paymentStatus in ["REFUND_SENT", "REFUND_DISPUTED", "REFUNDED"])
+        )
+        && !(
+          request.resource.data.orderStatus == "RETURNED"
+          && !(resource.data.orderStatus in ["REFUND_SENT", "REFUND_DISPUTED", "RETURNED"])
+        )
+        // Khi bankInfoLocked == true, khách hàng không được tự ý sửa STK hoặc tự mở khóa
+        && !(
+          resource.data.get("bankInfoLocked", false) == true
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(["refundBankName", "refundAccountNumber", "refundAccountHolder"])
+        )
+        && !(
+          resource.data.get("bankInfoLocked", false) == true
+          && request.resource.data.get("bankInfoLocked", false) == false
+        );
     }
 
     // 1. Users & Subcollections (Addresses, VoucherUsages)
@@ -113,31 +179,40 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
       allow create: if isNotBlocked() && request.resource.data.userId == request.auth.uid;
-      // Chỉ ADMIN mới có toàn quyền cập nhật tài chính hoàn tiền (paymentStatus = REFUNDED, refundedAt...);
-      // SUPPORT chỉ được cập nhật trạng thái xử lý đổi/trả hàng (không được động vào paymentStatus/refundedAt).
+      // ADMIN toàn quyền cập nhật tài chính hoàn tiền;
+      // SUPPORT chỉ cập nhật nghiệp vụ QC / Đổi hàng / Nhắc STK (không được động vào paymentStatus, refundProofUrl...);
+      // CUSTOMER được hủy đơn hợp lệ, bổ sung STK khi chưa khóa, và xác nhận/khiếu nại khi ở REFUND_SENT / EXCHANGE_SHIPPING.
       allow update: if isAdmin()
         || isSupportOrderReturnUpdate()
-        || (
-          isNotBlocked()
-          && resource.data.userId == request.auth.uid
-          && !(request.resource.data.paymentStatus == "REFUNDED" && resource.data.paymentStatus != "REFUNDED")
-        );
+        || isCustomerValidOrderUpdate();
 
       match /items/{itemId} {
         allow read: if isSignedIn();
         allow create: if isNotBlocked();
+        allow update: if isSupportOrAdmin()
+          || (
+            isNotBlocked()
+            && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+          );
       }
     }
 
     match /payments/{paymentId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
       allow create: if isNotBlocked();
-      // Chỉ ADMIN mới được xác nhận hoàn tiền (status = REFUNDED) trên bản ghi Payment
+      // Chỉ ADMIN mới được phát hành lệnh REFUND_SENT và đính kèm chứng từ trên bản ghi Payment;
+      // Khách hàng chỉ được xác nhận REFUND_SENT / REFUND_DISPUTED -> REFUNDED hoặc báo REFUND_DISPUTED / cập nhật READY_FOR_REFUND.
       allow update: if isAdmin()
         || (
           isNotBlocked()
           && resource.data.userId == request.auth.uid
-          && !(request.resource.data.status == "REFUNDED" && resource.data.status != "REFUNDED")
+          && !request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(["refundProofUrl", "refundTransactionRef", "refundSentAt", "refundedToBankSnapshot"])
+          && !(request.resource.data.status == "REFUND_SENT" && resource.data.status != "REFUND_SENT")
+          && !(
+            request.resource.data.status == "REFUNDED"
+            && !(resource.data.status in ["REFUND_SENT", "REFUND_DISPUTED", "REFUNDED"])
+          )
         );
     }
 
@@ -163,35 +238,86 @@ service cloud.firestore {
     match /returnRequests/{returnId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
       allow create: if isNotBlocked() && request.resource.data.userId == request.auth.uid;
-      // ADMIN toàn quyền (kể cả hoàn tiền RETURN -> COMPLETED);
-      // SUPPORT được duyệt/từ chối, nhận hàng kho, xuất kho & hoàn tất ĐỔI SIZE (EXCHANGE), nhưng KHÔNG được xác nhận hoàn tiền RETURN;
-      // Khách hàng được xác nhận đã nhận sản phẩm đổi mới (EXCHANGE_SHIPPING -> COMPLETED)
-      // hoặc cập nhật thông tin tài khoản ngân hàng nhận hoàn trên yêu cầu RETURN đang mở.
+      // ADMIN toàn quyền (kể cả chuyển khoản hoàn tiền REFUND_SENT / COMPLETED);
+      // SUPPORT được duyệt/từ chối, kiểm định kho (QC), nhắc STK, xuất kho & hoàn tất ĐỔI HÀNG (EXCHANGE),
+      // chuyển EXCHANGE hết hàng sang RETURN (APPROVED), nhưng TUYỆT ĐỐI KHÔNG được đụng chứng từ hoàn tiền hay chốt REFUND_SENT/COMPLETED cho RETURN;
+      // CUSTOMER được cập nhật STK khi chưa khóa, xác nhận nhận tiền / khiếu nại ở REFUND_SENT, và xác nhận nhận hàng đổi / khiếu nại ở EXCHANGE_SHIPPING.
       allow update: if isAdmin()
         || (
           isSignedIn()
           && getUserData().role == "SUPPORT"
           && getUserData().status != "BLOCKED"
           && !request.resource.data.diff(resource.data).affectedKeys()
-               .hasAny(["refundTransactionRef", "refundProofUrl"])
-          && !(resource.data.type == "RETURN" && request.resource.data.status == "COMPLETED")
+               .hasAny([
+                 "refundTransactionRef",
+                 "refundProofUrl",
+                 "refundSentAt",
+                 "refundedToBankSnapshot",
+                 "refundConfirmSource"
+               ])
+          && !(resource.data.type == "RETURN" && request.resource.data.status in ["REFUND_SENT", "COMPLETED"])
+          && !(request.resource.data.type == "RETURN" && request.resource.data.status in ["REFUND_SENT", "COMPLETED"])
         )
         || (
-          isNotBlocked()
-          && resource.data.userId == request.auth.uid
-          && resource.data.type == "EXCHANGE"
-          && resource.data.status == "EXCHANGE_SHIPPING"
-          && request.resource.data.status == "COMPLETED"
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(["status", "completedAt", "updatedAt"])
-        )
-        || (
+          // Khách cập nhật STK nhận hoàn tiền trên yêu cầu RETURN khi chưa khóa bankInfoLocked
           isNotBlocked()
           && resource.data.userId == request.auth.uid
           && resource.data.type == "RETURN"
-          && !(resource.data.status in ["COMPLETED", "REJECTED"])
+          && resource.data.get("bankInfoLocked", false) != true
+          && !(resource.data.status in ["COMPLETED", "REJECTED", "INSPECTION_FAILED", "REFUND_SENT"])
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(["refundBankName", "refundAccountNumber", "refundAccountHolder", "updatedAt"])
+               .hasOnly([
+                 "refundBankName",
+                 "refundAccountNumber",
+                 "refundAccountHolder",
+                 "bankErrorNote",
+                 "status",
+                 "updatedAt"
+               ])
+          && (
+            request.resource.data.status == resource.data.status
+            || (resource.data.status == "AWAITING_BANK_INFO" && request.resource.data.status == "READY_FOR_REFUND")
+          )
+        )
+        || (
+          // Khách xác nhận đã nhận đủ tiền hoàn trên yêu cầu RETURN (REFUND_SENT / REFUND_DISPUTED -> COMPLETED)
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && resource.data.type == "RETURN"
+          && resource.data.status in ["REFUND_SENT", "REFUND_DISPUTED"]
+          && request.resource.data.status == "COMPLETED"
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(["status", "refundConfirmSource", "refundAutoConfirmAt", "completedAt", "updatedAt"])
+        )
+        || (
+          // Khách báo khúc mắc / chưa nhận được tiền hoàn trên yêu cầu RETURN (REFUND_SENT -> REFUND_DISPUTED)
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && resource.data.type == "RETURN"
+          && resource.data.status in ["REFUND_SENT", "REFUND_DISPUTED"]
+          && request.resource.data.status == "REFUND_DISPUTED"
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(["status", "refundAutoConfirmAt", "disputeReason", "disputeNote", "disputedAt", "updatedAt"])
+        )
+        || (
+          // Khách xác nhận đã nhận sản phẩm đổi mới (EXCHANGE_SHIPPING / EXCHANGE_DISPUTED -> COMPLETED)
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && resource.data.type == "EXCHANGE"
+          && resource.data.status in ["EXCHANGE_SHIPPING", "EXCHANGE_DISPUTED"]
+          && request.resource.data.status == "COMPLETED"
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(["status", "exchangeConfirmSource", "exchangeAutoConfirmAt", "completedAt", "updatedAt"])
+        )
+        || (
+          // Khách báo khúc mắc sản phẩm đổi mới (EXCHANGE_SHIPPING -> EXCHANGE_DISPUTED)
+          isNotBlocked()
+          && resource.data.userId == request.auth.uid
+          && resource.data.type == "EXCHANGE"
+          && resource.data.status in ["EXCHANGE_SHIPPING", "EXCHANGE_DISPUTED"]
+          && request.resource.data.status == "EXCHANGE_DISPUTED"
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(["status", "exchangeAutoConfirmAt", "disputeReason", "disputeNote", "disputedAt", "updatedAt"])
         );
     }
 
