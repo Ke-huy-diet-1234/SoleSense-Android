@@ -1,6 +1,7 @@
 package com.example.solesense.ui.support
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -119,6 +120,10 @@ fun SupportDashboardScreen(
         }
     }
 
+    BackHandler(enabled = showCustomerOpsSubScreen) {
+        showCustomerOpsSubScreen = false
+    }
+
     if (showCustomerOpsSubScreen) {
         AdminCustomerOpsScreen(
             adminUid = user.userId,
@@ -160,21 +165,27 @@ fun SupportDashboardScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Trung tâm Hỗ trợ",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF1A1A1A)
-                                    ),
-                                    maxLines = 1
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Trung tâm Hỗ trợ",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.5.sp,
+                                    lineHeight = 20.sp,
+                                    color = Color(0xFF1A1A1A)
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(Color(0xFFE3F2FD))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "STAFF",
@@ -186,12 +197,15 @@ fun SupportDashboardScreen(
                                         softWrap = false
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Chuyên viên: ${user.fullName.ifBlank { "Hỗ trợ viên" }}",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = Color.Gray),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            Text(
-                                text = "Chuyên viên: ${user.fullName.ifBlank { "Hỗ trợ viên" }}",
-                                style = MaterialTheme.typography.bodySmall.copy(color = Color.Gray),
-                                maxLines = 1
-                            )
                         }
                     }
 
@@ -235,7 +249,7 @@ fun SupportDashboardScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Mô hình Một cuộc hội thoại – Một nhân viên chính (Firestore Transaction). Hỗ trợ tra cứu đơn hàng của khách, tra cứu tồn kho và câu trả lời mẫu ngay trong khung chat.",
+                            text = "Mô hình Một cuộc hội thoại – Một chuyên viên phụ trách. Hỗ trợ tra cứu đơn hàng của khách, kiểm tra tồn kho và gửi câu trả lời mẫu ngay trong khung chat.",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = Color(0xFFE0E0E0),
                                 lineHeight = 18.sp
@@ -463,10 +477,11 @@ fun SupportDashboardScreen(
                         .navigationBarsPadding()
                 ) {
                     Text(
-                        text = "Xem giao diện Cửa hàng (Chế độ Chỉ xem)",
+                        text = "Xem giao diện Cửa hàng\n(Chế độ Chỉ xem)",
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1A1A1A),
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        lineHeight = 20.sp
                     )
                 }
             }

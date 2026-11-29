@@ -40,6 +40,7 @@ import com.example.solesense.model.user.toSafeUser
 import com.example.solesense.repository.NotificationRepository
 import com.example.solesense.repository.OrderFlowRules
 import com.example.solesense.repository.OrderRepository
+import com.example.solesense.ui.components.ZoomableImageDialog
 import com.example.solesense.utils.CloudinaryHelper
 import com.example.solesense.utils.UserSessionManager
 import com.google.firebase.Timestamp
@@ -113,6 +114,8 @@ fun AdminCustomerOpsScreen(
     var users by remember { mutableStateOf<List<User>>(emptyList()) }
     var reviews by remember { mutableStateOf<List<Review>>(emptyList()) }
     var returnRequests by remember { mutableStateOf<List<ReturnRequest>>(emptyList()) }
+    var productNamesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var zoomingImageUrl by remember { mutableStateOf<String?>(null) }
 
     var replyingToReview by remember { mutableStateOf<Review?>(null) }
     var storeReplyInput by remember { mutableStateOf("") }
@@ -145,6 +148,22 @@ fun AdminCustomerOpsScreen(
                 reviews = rSnap.documents.mapNotNull { doc ->
                     doc.toObject(Review::class.java)?.copy(reviewId = doc.id)
                 }.sortedByDescending { it.createdAt.seconds }
+
+                runCatching {
+                    val prodSnap = db.collection("products").get().await()
+                    val resolvedMap = mutableMapOf<String, String>()
+                    prodSnap.documents.forEach { doc ->
+                        val name = doc.getString("name").orEmpty().trim()
+                        if (name.isNotBlank()) {
+                            resolvedMap[doc.id] = name
+                            val fieldId = doc.getString("productId").orEmpty().trim()
+                            if (fieldId.isNotBlank()) {
+                                resolvedMap[fieldId] = name
+                            }
+                        }
+                    }
+                    productNamesMap = resolvedMap
+                }
 
                 val retSnap = db.collection("returnRequests").get().await()
                 returnRequests = retSnap.documents.mapNotNull { doc ->
@@ -465,8 +484,16 @@ fun AdminCustomerOpsScreen(
                                             }
                                         }
 
+                                        val resolvedProductName = productNamesMap[rev.productId]
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: "Sản phẩm SoleSense"
+                                        val variantSuffix = rev.variantInfo
+                                            .trim()
+                                            .takeIf { it.isNotBlank() }
+                                            ?.let { " ($it)" }
+                                            .orEmpty()
                                         Text(
-                                            text = "Sản phẩm: ${rev.productId} (${rev.variantInfo})",
+                                            text = "Sản phẩm: $resolvedProductName$variantSuffix",
                                             fontSize = 11.5.sp,
                                             color = Color(0xFF6B7280)
                                         )
@@ -485,8 +512,10 @@ fun AdminCustomerOpsScreen(
                                                         model = img,
                                                         contentDescription = "Ảnh đánh giá",
                                                         modifier = Modifier
-                                                            .size(56.dp)
-                                                            .clip(RoundedCornerShape(8.dp)),
+                                                            .size(64.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+                                                            .clickable { zoomingImageUrl = img },
                                                         contentScale = ContentScale.Crop
                                                     )
                                                 }
@@ -683,7 +712,8 @@ fun AdminCustomerOpsScreen(
                                                         modifier = Modifier
                                                             .size(64.dp)
                                                             .clip(RoundedCornerShape(10.dp))
-                                                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(10.dp)),
+                                                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(10.dp))
+                                                            .clickable { zoomingImageUrl = imgUrl },
                                                         contentScale = ContentScale.Crop
                                                     )
                                                 }
@@ -1182,7 +1212,7 @@ fun AdminCustomerOpsScreen(
             },
             text = {
                 Text(
-                    text = "Hệ thống sẽ trừ tồn kho Size ${req.requestedSize ?: "mới"} (SL: x${req.itemQuantity}), ghi nhật ký xuất đổi (EXCHANGE_OUT) và chuyển đơn sang trạng thái Đang giao hàng đổi cho khách.",
+                    text = "Hệ thống sẽ trừ tồn kho Size ${req.requestedSize ?: "mới"} (SL: x${req.itemQuantity}), lưu lịch sử xuất kho đổi hàng và chuyển đơn sang trạng thái Đang giao hàng đổi cho khách.",
                     fontSize = 13.5.sp,
                     color = Color(0xFF374151)
                 )
@@ -1316,7 +1346,7 @@ fun AdminCustomerOpsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Đơn hàng sẽ chuyển sang trạng thái Đã hoàn tiền (RETURNED / REFUNDED) và gửi thông báo tới khách hàng.",
+                            text = "Đơn hàng sẽ chuyển sang trạng thái Đã hoàn tiền và gửi thông báo tới khách hàng.",
                             fontSize = 12.5.sp,
                             color = Color(0xFF4B5563)
                         )
@@ -1530,6 +1560,14 @@ fun AdminCustomerOpsScreen(
                     Text("Đóng")
                 }
             }
+        )
+    }
+
+    zoomingImageUrl?.let { url ->
+        ZoomableImageDialog(
+            imageUrl = url,
+            onDismiss = { zoomingImageUrl = null },
+            contentDescription = "Xem ảnh phóng to"
         )
     }
 }

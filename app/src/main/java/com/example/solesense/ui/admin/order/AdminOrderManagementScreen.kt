@@ -39,6 +39,7 @@ import com.example.solesense.model.order.OrderItem
 import com.example.solesense.repository.NotificationRepository
 import com.example.solesense.repository.OrderFlowRules
 import com.example.solesense.repository.OrderRepository
+import com.example.solesense.ui.components.ZoomableImageDialog
 import com.example.solesense.utils.CloudinaryHelper
 import com.example.solesense.utils.UserSessionManager
 import kotlinx.coroutines.launch
@@ -127,6 +128,7 @@ fun AdminOrderManagementScreen(
     var orderPendingAdminCancel by remember { mutableStateOf<Pair<Order, List<OrderItem>>?>(null) }
     var orderPendingAdvance by remember { mutableStateOf<Triple<Order, String, String>?>(null) } // Order, nextStatus, actionLabel
     var orderPendingRefundConfirm by remember { mutableStateOf<Order?>(null) }
+    var zoomingProofUrl by remember { mutableStateOf<String?>(null) }
 
     fun refreshOrders() {
         scope.launch {
@@ -706,7 +708,8 @@ fun AdminOrderManagementScreen(
                                         .fillMaxWidth()
                                         .height(160.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp)),
+                                        .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
+                                        .clickable { zoomingProofUrl = order.refundProofUrl },
                                     contentScale = ContentScale.Crop
                                 )
                             }
@@ -804,7 +807,7 @@ fun AdminOrderManagementScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "⚠️ Đơn đã thanh toán VietQR ${numFormat.format(order.totalAmount.toLong())} ₫. Hủy đơn sẽ chuyển sang Chờ hoàn tiền (REFUND_PENDING) và bắt buộc hoàn trả tiền cho khách!",
+                                text = "⚠️ Đơn đã thanh toán VietQR ${numFormat.format(order.totalAmount.toLong())} ₫. Hủy đơn sẽ chuyển sang trạng thái Chờ hoàn tiền và bắt buộc hoàn trả tiền cho khách!",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFC2410C),
@@ -979,7 +982,7 @@ fun AdminOrderManagementScreen(
                             color = Color(0xFF374151)
                         )
                         Text(
-                            text = "• Chứng từ đính kèm: ${if (proofUri != null) "Có ảnh biên lai (tải lên Cloudinary)" else "Không đính kèm ảnh"}",
+                            text = "• Chứng từ đính kèm: ${if (proofUri != null) "Có ảnh biên lai chuyển khoản" else "Không đính kèm ảnh"}",
                             fontSize = 12.5.sp,
                             color = Color(0xFF4B5563)
                         )
@@ -1188,5 +1191,13 @@ fun AdminOrderManagementScreen(
                 }
             )
         }
+    }
+
+    zoomingProofUrl?.let { url ->
+        ZoomableImageDialog(
+            imageUrl = url,
+            onDismiss = { zoomingProofUrl = null },
+            contentDescription = "Chứng từ hoàn tiền"
+        )
     }
 }
