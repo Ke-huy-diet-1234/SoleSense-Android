@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,7 +78,7 @@ private val QUICK_STOCK_REASONS = listOf(
     "Hàng lỗi / hư hỏng"
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AdminProductManagementScreen(
     adminUid: String,
@@ -301,7 +302,7 @@ fun AdminProductManagementScreen(
                         val isDisabled = product.status.uppercase() == "DISABLED"
                         val isOut = product.totalStockQuantity <= 0 || product.status.uppercase() == "OUT_OF_STOCK"
                         val (badgeLabel, badgeBg, badgeTextCol) = when {
-                            isDisabled -> Triple("ĐÃ ẨN (DISABLED)", Color(0xFFF3F4F6), Color(0xFF6B7280))
+                            isDisabled -> Triple("ĐÃ ẨN", Color(0xFFF3F4F6), Color(0xFF6B7280))
                             isOut -> Triple("HẾT HÀNG", Color(0xFFFEE2E2), Color(0xFFDC2626))
                             product.totalStockQuantity <= 10 -> Triple("SẮP HẾT (${product.totalStockQuantity})", Color(0xFFFEF3C7), Color(0xFFD97706))
                             else -> Triple("ĐANG BÁN (${product.totalStockQuantity})", Color(0xFFDCFCE7), Color(0xFF15803D))
@@ -319,6 +320,42 @@ fun AdminProductManagementScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
+                                // Hàng 1 (full width): Thương hiệu • Danh mục + Badge trạng thái gọn gàng không bị cắt chữ
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$brandLabel • $categoryLabel",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF6B7280),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(badgeBg)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = badgeLabel,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = badgeTextCol,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         modifier = Modifier
@@ -339,60 +376,62 @@ fun AdminProductManagementScreen(
 
                                     Spacer(modifier = Modifier.width(12.dp))
 
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "$brandLabel • $categoryLabel",
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = Color(0xFF6B7280),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .padding(end = 6.dp)
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(badgeBg)
-                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                                            ) {
-                                                Text(
-                                                    text = badgeLabel,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = badgeTextCol,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        }
-
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
                                         Text(
                                             text = product.name,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 15.sp,
+                                            lineHeight = 19.sp,
                                             color = Color(0xFF111827),
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
 
-                                        val effectivePrice = product.salePrice ?: product.basePrice
+                                        val salePrice = product.salePrice
+                                        if (salePrice != null && salePrice > 0.0 && salePrice < product.basePrice) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Giá bán: ${numFormat.format(salePrice.toLong())}\u00A0₫",
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFE53935),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                                )
+                                                Text(
+                                                    text = "${numFormat.format(product.basePrice.toLong())}\u00A0₫",
+                                                    fontSize = 11.5.sp,
+                                                    color = Color(0xFF9CA3AF),
+                                                    textDecoration = TextDecoration.LineThrough,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "Giá bán: ${numFormat.format(product.basePrice.toLong())}\u00A0₫",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFE53935),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+
                                         Text(
-                                            text = "Giá bán: ${numFormat.format(effectivePrice.toLong())} ₫ (Gốc: ${numFormat.format(product.basePrice.toLong())} ₫)",
+                                            text = "Kho: ${product.totalStockQuantity} đôi • Đã bán: ${product.totalSoldCount}",
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFFE53935)
-                                        )
-                                        Text(
-                                            text = "Tồn kho tổng: ${product.totalStockQuantity} đôi • Đã bán: ${product.totalSoldCount} đôi",
-                                            fontSize = 12.sp,
-                                            color = Color(0xFF4B5563)
+                                            color = Color(0xFF4B5563),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -403,19 +442,19 @@ fun AdminProductManagementScreen(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Button(
                                         onClick = { managingVariantsForProduct = product },
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF111827)),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                         modifier = Modifier
-                                            .weight(1.3f)
-                                            .height(34.dp)
+                                            .weight(1.25f)
+                                            .height(36.dp)
                                     ) {
                                         Text(
-                                            text = "Biến thể & Nhập kho",
+                                            text = "Biến thể & Kho",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -429,10 +468,10 @@ fun AdminProductManagementScreen(
                                             isCreatingNewProduct = false
                                         },
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                         modifier = Modifier
-                                            .weight(0.75f)
-                                            .height(34.dp)
+                                            .weight(0.8f)
+                                            .height(36.dp)
                                     ) {
                                         Text(
                                             text = "Sửa SP",
@@ -450,10 +489,10 @@ fun AdminProductManagementScreen(
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = if (isDisabled) Color(0xFF16A34A) else Color(0xFFDC2626)
                                         ),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                         modifier = Modifier
-                                            .weight(0.75f)
-                                            .height(34.dp)
+                                            .weight(0.8f)
+                                            .height(36.dp)
                                     ) {
                                         Text(
                                             text = if (isDisabled) "Mở bán" else "Ẩn SP",
@@ -507,7 +546,7 @@ fun AdminProductManagementScreen(
                         text = if (isCurrentlyDisabled) {
                             "Sản phẩm sẽ được hiển thị trở lại với khách hàng (trạng thái mới: ${if (target.totalStockQuantity > 0) "ĐANG BÁN" else "HẾT HÀNG"} — tồn kho: ${target.totalStockQuantity} đôi)."
                         } else {
-                            "Sản phẩm sẽ chuyển sang trạng thái ĐÃ ẨN (DISABLED) và không còn xuất hiện trên gian hàng của khách."
+                            "Sản phẩm sẽ chuyển sang trạng thái ĐÃ ẨN và không còn xuất hiện trên gian hàng của khách."
                         },
                         fontSize = 13.sp,
                         color = Color(0xFF4B5563)
@@ -524,9 +563,14 @@ fun AdminProductManagementScreen(
                                 currentStatus = target.status,
                                 totalStock = target.totalStockQuantity
                             ).onSuccess { newSt ->
+                                val statusText = when (newSt.uppercase()) {
+                                    "DISABLED" -> "Đã ẩn"
+                                    "OUT_OF_STOCK" -> "Hết hàng"
+                                    else -> "Đang bán"
+                                }
                                 Toast.makeText(
                                     context,
-                                    "Đã chuyển ${target.name} sang trạng thái $newSt",
+                                    "Đã chuyển ${target.name} sang trạng thái $statusText",
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 productPendingToggleStatus = null
@@ -940,12 +984,12 @@ private fun AddOrEditProductDialog(
                         }
                     }
 
-                    // Ảnh đại diện sản phẩm: DualModeImagePicker (Cloudinary XOR Link trực tiếp)
+                    // Ảnh đại diện sản phẩm: DualModeImagePicker (Chọn từ máy HOẶC nhập link trực tiếp)
                     DualModeImagePicker(
                         state = productImageState,
                         label = "Ảnh đại diện sản phẩm",
                         filePrefix = "product",
-                        helperText = "Chỉ chọn 1 trong 2 nguồn: Tải ảnh từ máy lên Cloudinary HOẶC nhập link URL trực tiếp.",
+                        helperText = "Chỉ chọn 1 trong 2 nguồn: Chọn ảnh từ thiết bị HOẶC nhập link ảnh trực tiếp.",
                         enabled = !isSaving
                     )
 
@@ -1216,7 +1260,7 @@ private fun VariantAndStockManagementBottomSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Mọi thao tác nhập/xuất đều ghi InventoryLog & đồng bộ tổng kho",
+                        text = "Mọi thao tác nhập/xuất đều được lưu lịch sử kho & đồng bộ tổng tồn kho",
                         fontSize = 11.5.sp,
                         color = Color(0xFF6B7280)
                     )
@@ -1677,12 +1721,12 @@ private fun VariantAndStockManagementBottomSheet(
                                     }
                                 }
 
-                                // Lý do ghi Log (full width) + Quick reason chips
+                                // Lý do điều chỉnh kho (full width) + Quick reason chips
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     OutlinedTextField(
                                         value = stockReasonInput,
                                         onValueChange = { stockReasonInput = it },
-                                        label = { Text("Lý do ghi Log", maxLines = 1) },
+                                        label = { Text("Lý do điều chỉnh kho", maxLines = 1) },
                                         placeholder = { Text("Nhập lý do thay đổi tồn kho...") },
                                         singleLine = true,
                                         enabled = !isCommittingStock,
@@ -1823,7 +1867,7 @@ private fun VariantAndStockManagementBottomSheet(
                                 // Ảnh đại diện biến thể
                                 Box(
                                     modifier = Modifier
-                                        .size(56.dp)
+                                        .size(50.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(Color.White),
                                     contentAlignment = Alignment.Center
@@ -1838,27 +1882,52 @@ private fun VariantAndStockManagementBottomSheet(
                                     )
                                 }
 
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
                                     Text(
-                                        text = "Màu: ${v.color}  •  Size: ${v.size}",
+                                        text = "Màu: ${v.color}",
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 13.5.sp,
                                         color = Color(0xFF111827),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFFEEF2FF))
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Size ${v.size}",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF3730A3),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        Text(
+                                            text = "Tồn: ${v.stock} đôi",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (v.stock <= 0) Color(0xFFDC2626) else Color(0xFF15803D),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                     Text(
-                                        text = "SKU: ${v.sku} • Đã bán: ${v.soldCount}",
-                                        fontSize = 11.5.sp,
+                                        text = "SKU: ${v.sku}",
+                                        fontSize = 11.sp,
                                         color = Color(0xFF6B7280),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Tồn kho: ${v.stock} đôi",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (v.stock <= 0) Color(0xFFDC2626) else Color(0xFF15803D)
                                     )
                                 }
 
@@ -1923,7 +1992,7 @@ private fun VariantAndStockManagementBottomSheet(
                         if (isStockInMode) "+$qty đôi (Nhập kho)" else "-$qty đôi (Xuất / Giảm kho)"
                     )
                     ConfirmInfoRow("Tồn kho thay đổi", "${pendingStockVariant.stock} → $projected đôi")
-                    ConfirmInfoRow("Lý do ghi Log", effectiveReason)
+                    ConfirmInfoRow("Lý do điều chỉnh", effectiveReason)
                 }
             },
             confirmButton = {
@@ -1940,7 +2009,7 @@ private fun VariantAndStockManagementBottomSheet(
                             ).onSuccess { newSt ->
                                 Toast.makeText(
                                     context,
-                                    "Đã cập nhật tồn kho biến thể thành $newSt đôi & ghi InventoryLog!",
+                                    "Đã cập nhật tồn kho biến thể thành $newSt đôi & lưu lịch sử kho!",
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 showStockConfirmDialog = false

@@ -148,7 +148,7 @@ class DualModeImageState(
         return when (mode) {
             ImageInputMode.DEVICE_UPLOAD -> {
                 if (isUploading) {
-                    "Ảnh đang được tải lên Cloudinary, vui lòng chờ..."
+                    "Ảnh đang được tải lên, vui lòng chờ..."
                 } else if (required && selectedLocalUri == null && uploadedCloudinaryUrl.isNullOrBlank()) {
                     "Vui lòng chọn ảnh từ máy hoặc chuyển sang chế độ 'Nhập link trực tiếp'."
                 } else {
@@ -175,8 +175,8 @@ class DualModeImageState(
         return when (mode) {
             ImageInputMode.DEVICE_UPLOAD -> {
                 when {
-                    !uploadedCloudinaryUrl.isNullOrBlank() -> "Ảnh từ máy (Đã tải lên Cloudinary)"
-                    selectedLocalUri != null -> "Ảnh từ máy (Sẽ tải lên Cloudinary khi lưu)"
+                    !uploadedCloudinaryUrl.isNullOrBlank() -> "Ảnh từ máy (Đã tải lên)"
+                    selectedLocalUri != null -> "Ảnh từ máy (Sẽ tự động tải lên khi lưu)"
                     else -> emptyFallbackText
                 }
             }
@@ -212,13 +212,18 @@ class DualModeImageState(
             filePrefix = filePrefix
         )
         isUploading = false
-        result.onSuccess { url ->
-            uploadedCloudinaryUrl = url
-            uploadError = null
-        }.onFailure { err ->
-            uploadError = err.message ?: "Tải ảnh lên Cloudinary thất bại"
-        }
-        return result
+        return result.fold(
+            onSuccess = { url ->
+                uploadedCloudinaryUrl = url
+                uploadError = null
+                Result.success(url)
+            },
+            onFailure = {
+                val friendlyMsg = "Không thể tải ảnh lên. Vui lòng kiểm tra kết nối mạng và thử lại!"
+                uploadError = friendlyMsg
+                Result.failure(IllegalStateException(friendlyMsg))
+            }
+        )
     }
 
     /**
@@ -341,7 +346,7 @@ fun DualModeImagePicker(
             ) {
                 ModeSegmentTab(
                     title = "Tải từ máy",
-                    subtitle = "Cloudinary",
+                    subtitle = "Thư viện ảnh",
                     selected = state.mode == ImageInputMode.DEVICE_UPLOAD,
                     enabled = enabled && !state.isUploading,
                     onClick = { state.switchMode(ImageInputMode.DEVICE_UPLOAD) },
@@ -349,7 +354,7 @@ fun DualModeImagePicker(
                 )
                 ModeSegmentTab(
                     title = "Nhập link",
-                    subtitle = "URL trực tiếp",
+                    subtitle = "Link ảnh trực tiếp",
                     selected = state.mode == ImageInputMode.DIRECT_URL,
                     enabled = enabled && !state.isUploading,
                     onClick = { state.switchMode(ImageInputMode.DIRECT_URL) },
@@ -397,7 +402,7 @@ fun DualModeImagePicker(
                                 )
                             }
                             Text(
-                                text = "Chọn ảnh từ máy (Cloudinary)",
+                                text = "Chọn ảnh từ máy",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 color = Color(0xFF111827)
@@ -458,7 +463,7 @@ fun DualModeImagePicker(
                                                 modifier = Modifier.size(28.dp)
                                             )
                                             Text(
-                                                text = "Đang tải lên Cloudinary...",
+                                                text = "Đang tải ảnh lên...",
                                                 color = Color.White,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold
@@ -482,7 +487,7 @@ fun DualModeImagePicker(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "Đã tải lên Cloudinary thành công!",
+                                            text = "Đã tải ảnh thành công!",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color(0xFF15803D)
@@ -510,7 +515,7 @@ fun DualModeImagePicker(
                                 }
                                 else -> {
                                     Text(
-                                        text = "Ảnh đã sẵn sàng — sẽ tự động tải lên Cloudinary khi lưu.",
+                                        text = "Ảnh đã sẵn sàng — sẽ tự động tải lên khi lưu.",
                                         fontSize = 11.5.sp,
                                         color = Color(0xFF4B5563)
                                     )

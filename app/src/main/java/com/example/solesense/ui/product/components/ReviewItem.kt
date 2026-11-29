@@ -1,6 +1,7 @@
 package com.example.solesense.ui.product.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -13,6 +14,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,12 +28,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.solesense.ui.components.ZoomableImageDialog
 
 @Composable
 fun ReviewItem(
     review: ReviewUiModel,
     modifier: Modifier = Modifier
 ) {
+    var selectedImageUrl by remember { mutableStateOf<String?>(null) }
+
     Column(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -98,7 +106,7 @@ fun ReviewItem(
             )
         }
 
-        // Hiển thị tối đa 4 ảnh thực tế đã upload lên Cloudinary
+        // Hiển thị tối đa 4 ảnh thực tế của đánh giá (chạm để xem phóng to toàn màn hình)
         if (review.imageUrls.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,7 +117,8 @@ fun ReviewItem(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFF3F4F6)),
+                            .background(Color(0xFFF3F4F6))
+                            .clickable { selectedImageUrl = imgUrl },
                         contentScale = ContentScale.Crop
                     )
                 }
@@ -153,5 +162,13 @@ fun ReviewItem(
 
         Spacer(modifier = Modifier.height(12.dp))
         HorizontalDivider(thickness = 0.5.dp, color = Color(0xFFEEEEEE))
+    }
+
+    selectedImageUrl?.let { url ->
+        ZoomableImageDialog(
+            imageUrl = url,
+            onDismiss = { selectedImageUrl = null },
+            contentDescription = "Ảnh đánh giá sản phẩm"
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.example.solesense.ui.admin
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -152,6 +153,12 @@ fun AdminDashboardScreen(
         isLoadingStats = false
     }
 
+    BackHandler(enabled = activeSubScreen != null) {
+        activeSubScreen = null
+        activeOpsInitialTab = "USERS"
+        activeOrderInitialFilter = "ALL"
+    }
+
     when (activeSubScreen) {
         "VOUCHER" -> {
             AdminVoucherManagementScreen(onBackClick = { activeSubScreen = null })
@@ -232,22 +239,27 @@ fun AdminDashboardScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Bảng điều khiển Quản trị",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF1A1A1A)
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Bảng điều khiển Quản trị",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.5.sp,
+                                    lineHeight = 20.sp,
+                                    color = Color(0xFF1A1A1A)
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(Color(0xFFFFEBEE))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "ADMIN",
@@ -259,13 +271,15 @@ fun AdminDashboardScreen(
                                         softWrap = false
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = subtitleText,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = Color.Gray),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            Text(
-                                text = subtitleText,
-                                style = MaterialTheme.typography.bodySmall.copy(color = Color.Gray),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
 
@@ -450,7 +464,7 @@ fun AdminDashboardScreen(
             item {
                 AdminModuleItem(
                     title = "1. Quản lý Đơn hàng, Duyệt VietQR & Hủy đơn",
-                    description = "Xem chi tiết đơn, duyệt thanh toán QR (đồng bộ realtime máy khách), cập nhật giao hàng, hủy đơn hoàn kho tự động.",
+                    description = "Xem chi tiết đơn, duyệt thanh toán VietQR, cập nhật tiến độ giao hàng và xử lý hủy đơn, hoàn tiền.",
                     onClick = { activeSubScreen = "ORDER" }
                 )
             }
@@ -458,7 +472,7 @@ fun AdminDashboardScreen(
             item {
                 AdminModuleItem(
                     title = "2. Quản lý Sản phẩm, Biến thể & Nhập/Xuất Tồn kho",
-                    description = "Thêm/sửa/ẩn sản phẩm, quản lý biến thể Size/Màu, nhập hàng bổ sung ghi InventoryLog và đồng bộ tồn kho tổng.",
+                    description = "Thêm/sửa/ẩn sản phẩm, quản lý biến thể Size/Màu, nhập xuất hàng và cập nhật tồn kho tự động.",
                     onClick = { activeSubScreen = "PRODUCT" }
                 )
             }
@@ -482,7 +496,7 @@ fun AdminDashboardScreen(
             item {
                 AdminModuleItem(
                     title = "5. Quản lý Người dùng, Đánh giá & Đổi/Trả hàng",
-                    description = "Phân quyền tài khoản (Customer/Support/Admin), khóa/mở khóa người dùng, phản hồi đánh giá và duyệt yêu cầu đổi trả.",
+                    description = "Phân quyền tài khoản (Khách hàng/Hỗ trợ/Quản trị), khóa/mở khóa người dùng, phản hồi đánh giá và duyệt yêu cầu đổi trả.",
                     onClick = { activeSubScreen = "OPS" }
                 )
             }
@@ -499,10 +513,11 @@ fun AdminDashboardScreen(
                         .navigationBarsPadding()
                 ) {
                     Text(
-                        text = "Xem giao diện Cửa hàng (Chế độ Chỉ xem)",
+                        text = "Xem giao diện Cửa hàng\n(Chế độ Chỉ xem)",
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1A1A1A),
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        lineHeight = 20.sp
                     )
                 }
             }
