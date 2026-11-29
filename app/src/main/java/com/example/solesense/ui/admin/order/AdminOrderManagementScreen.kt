@@ -1000,7 +1000,7 @@ fun AdminOrderManagementScreen(
                                         isSubmittingRefund = false
                                         Toast.makeText(
                                             context,
-                                            "Tải ảnh biên lai thất bại: ${upRes.exceptionOrNull()?.message}",
+                                            "Không thể tải ảnh biên lai lên. Vui lòng kiểm tra kết nối mạng và thử lại!",
                                             Toast.LENGTH_LONG
                                         ).show()
                                         return@launch

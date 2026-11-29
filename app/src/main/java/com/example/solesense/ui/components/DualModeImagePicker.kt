@@ -212,13 +212,18 @@ class DualModeImageState(
             filePrefix = filePrefix
         )
         isUploading = false
-        result.onSuccess { url ->
-            uploadedCloudinaryUrl = url
-            uploadError = null
-        }.onFailure { err ->
-            uploadError = err.message ?: "Tải ảnh lên thất bại"
-        }
-        return result
+        return result.fold(
+            onSuccess = { url ->
+                uploadedCloudinaryUrl = url
+                uploadError = null
+                Result.success(url)
+            },
+            onFailure = {
+                val friendlyMsg = "Không thể tải ảnh lên. Vui lòng kiểm tra kết nối mạng và thử lại!"
+                uploadError = friendlyMsg
+                Result.failure(IllegalStateException(friendlyMsg))
+            }
+        )
     }
 
     /**
