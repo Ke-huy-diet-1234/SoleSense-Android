@@ -19,8 +19,8 @@ data class Order(
     val note: String? = null,
     val cancelReason: String? = null,
     val paymentMethod: String = "COD", // COD, QR_CODE
-    val paymentStatus: String = "PENDING", // PENDING, SUCCESS, PAID, FAILED, CANCELLED, REFUND_PENDING, REFUNDED
-    val orderStatus: String = "PENDING", // PENDING, AWAITING_PAYMENT, CONFIRMED, PACKING, SHIPPING, IN_DELIVERY, DELIVERED, COMPLETED, CANCELLED, RETURN_REQUESTED, RETURN_APPROVED, RETURN_PROCESSING, EXCHANGE_SHIPPING, EXCHANGED, RETURNED
+    val paymentStatus: String = "PENDING", // PENDING, SUCCESS, PAID, FAILED, CANCELLED, REFUND_PENDING, AWAITING_BANK_INFO, READY_FOR_REFUND, REFUND_SENT, REFUND_DISPUTED, REFUNDED
+    val orderStatus: String = "PENDING", // PENDING, AWAITING_PAYMENT, CONFIRMED, PACKING, SHIPPING, IN_DELIVERY, DELIVERED, COMPLETED, CANCELLED, RETURN_REQUESTED, EXCHANGE_REQUESTED, RETURN_APPROVED, EXCHANGE_APPROVED, RETURN_PROCESSING, EXCHANGE_PROCESSING, EXCHANGE_SHIPPING, EXCHANGE_DISPUTED, REFUND_SENT, REFUND_DISPUTED, EXCHANGED, RETURNED
     val completedAt: Timestamp? = null,
     val refundAmount: Double = 0.0,
     val refundBankName: String? = null,
@@ -29,6 +29,16 @@ data class Order(
     val refundTransactionRef: String? = null,
     val refundProofUrl: String? = null,
     val refundedAt: Timestamp? = null,
+    val bankInfoLocked: Boolean = false,
+    val bankErrorNote: String? = null,
+    val refundedToBankSnapshot: String? = null,
+    val refundSentAt: Timestamp? = null,
+    val refundAutoConfirmAt: Timestamp? = null,
+    val refundConfirmSource: String? = null, // "CUSTOMER" | "AUTO_TIMEOUT"
+    val refundDisputeReason: String? = null,
+    val refundDisputeNote: String? = null,
+    val refundDisputedAt: Timestamp? = null,
+    val lastBankReminderAt: Timestamp? = null,
     val activeReturnId: String? = null,
     val returnStatus: String? = null,
     val createdAt: Timestamp = Timestamp.now(),
