@@ -121,7 +121,16 @@ fun AdminDashboardScreen(
             totalOrdersCount = orders.size
             todayOrdersCount = orders.count { it.createdAt.toDate().time >= startOfToday }
             cancelledOrdersCount = orders.count { it.orderStatus.uppercase() == "CANCELLED" }
-            pendingRefundCount = orders.count { it.paymentStatus.uppercase() == "REFUND_PENDING" }
+            pendingRefundCount = orders.count {
+                it.orderStatus.uppercase() == "CANCELLED" &&
+                    it.paymentStatus.uppercase() in setOf(
+                        "REFUND_PENDING",
+                        "AWAITING_BANK_INFO",
+                        "READY_FOR_REFUND",
+                        "REFUND_SENT",
+                        "REFUND_DISPUTED"
+                    )
+            }
             pendingOrdersCount = orders.count {
                 it.orderStatus.uppercase() in setOf("PENDING", "AWAITING_PAYMENT")
             }
@@ -147,7 +156,18 @@ fun AdminDashboardScreen(
 
             val returnsSnap = db.collection("returnRequests").get().await()
             pendingReturnCount = returnsSnap.documents.count {
-                (it.getString("status") ?: "PENDING").uppercase() == "PENDING"
+                (it.getString("status") ?: "PENDING").uppercase() in setOf(
+                    "PENDING",
+                    "APPROVED",
+                    "ITEM_RECEIVED",
+                    "INSPECTED_PASSED",
+                    "AWAITING_BANK_INFO",
+                    "READY_FOR_REFUND",
+                    "REFUND_SENT",
+                    "REFUND_DISPUTED",
+                    "EXCHANGE_SHIPPING",
+                    "EXCHANGE_DISPUTED"
+                )
             }
         } catch (_: Exception) {}
         isLoadingStats = false
@@ -240,7 +260,7 @@ fun AdminDashboardScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Bảng điều khiển Quản trị",
+                                text = "Bảng điều khiển quản trị",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 16.5.sp,
@@ -353,7 +373,7 @@ fun AdminDashboardScreen(
                     AdminStatCard(
                         title = "Đơn chờ xử lý / QR",
                         value = if (isLoadingStats) "..." else "$pendingOrdersCount đơn",
-                        subtitle = "Chờ hoàn tiền: $pendingRefundCount • Đổi/Trả: $pendingReturnCount",
+                        subtitle = "Chờ hoàn tiền: $pendingRefundCount • Đổi/trả: $pendingReturnCount",
                         accentColor = Color(0xFFE53935),
                         modifier = Modifier
                             .weight(1f)
@@ -463,7 +483,7 @@ fun AdminDashboardScreen(
 
             item {
                 AdminModuleItem(
-                    title = "1. Quản lý Đơn hàng, Duyệt VietQR & Hủy đơn",
+                    title = "1. Quản lý đơn hàng, duyệt VietQR & hủy đơn",
                     description = "Xem chi tiết đơn, duyệt thanh toán VietQR, cập nhật tiến độ giao hàng và xử lý hủy đơn, hoàn tiền.",
                     onClick = { activeSubScreen = "ORDER" }
                 )
@@ -471,15 +491,15 @@ fun AdminDashboardScreen(
 
             item {
                 AdminModuleItem(
-                    title = "2. Quản lý Sản phẩm, Biến thể & Nhập/Xuất Tồn kho",
-                    description = "Thêm/sửa/ẩn sản phẩm, quản lý biến thể Size/Màu, nhập xuất hàng và cập nhật tồn kho tự động.",
+                    title = "2. Quản lý sản phẩm, biến thể & nhập/xuất tồn kho",
+                    description = "Thêm, sửa, ẩn sản phẩm, quản lý biến thể size/màu, nhập xuất hàng và cập nhật tồn kho tự động.",
                     onClick = { activeSubScreen = "PRODUCT" }
                 )
             }
 
             item {
                 AdminModuleItem(
-                    title = "3. Quản lý Mã giảm giá (Vouchers & Khuyến mãi)",
+                    title = "3. Quản lý mã giảm giá & khuyến mãi",
                     description = "Cấu hình voucher, chỉnh sửa, bật/tắt trạng thái, giới hạn số lượt và thời gian hoạt động.",
                     onClick = { activeSubScreen = "VOUCHER" }
                 )
@@ -487,16 +507,16 @@ fun AdminDashboardScreen(
 
             item {
                 AdminModuleItem(
-                    title = "4. Quản lý Thông báo & Chiến dịch",
-                    description = "Theo dõi thông báo tự động khi có đơn hàng mới và phát hành thông báo khuyến mãi / hệ thống.",
+                    title = "4. Quản lý thông báo & chiến dịch",
+                    description = "Theo dõi thông báo tự động khi có đơn hàng mới và phát hành thông báo khuyến mãi, hệ thống.",
                     onClick = { activeSubScreen = "NOTIFICATION" }
                 )
             }
 
             item {
                 AdminModuleItem(
-                    title = "5. Quản lý Người dùng, Đánh giá & Đổi/Trả hàng",
-                    description = "Phân quyền tài khoản (Khách hàng/Hỗ trợ/Quản trị), khóa/mở khóa người dùng, phản hồi đánh giá và duyệt yêu cầu đổi trả.",
+                    title = "5. Quản lý người dùng, đánh giá & đổi/trả hàng",
+                    description = "Phân quyền tài khoản (khách hàng, hỗ trợ, quản trị), khóa/mở khóa người dùng, phản hồi đánh giá và xử lý đổi/trả.",
                     onClick = { activeSubScreen = "OPS" }
                 )
             }
@@ -513,7 +533,7 @@ fun AdminDashboardScreen(
                         .navigationBarsPadding()
                 ) {
                     Text(
-                        text = "Xem giao diện Cửa hàng\n(Chế độ Chỉ xem)",
+                        text = "Xem giao diện cửa hàng\n(Chế độ chỉ xem)",
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1A1A1A),
                         textAlign = TextAlign.Center,

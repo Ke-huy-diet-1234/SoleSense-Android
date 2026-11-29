@@ -100,7 +100,7 @@ fun AdminNotificationManagementScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Quản lý Thông báo",
+                                    text = "Quản lý thông báo",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 16.5.sp
@@ -111,7 +111,7 @@ fun AdminNotificationManagementScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Sự kiện tự động & Chiến dịch thủ công",
+                                    text = "Sự kiện tự động & chiến dịch thủ công",
                                     fontSize = 11.5.sp,
                                     color = Color(0xFF6B7280),
                                     maxLines = 1,
@@ -460,7 +460,7 @@ private fun CreateCampaignDialog(
                         value = title,
                         onValueChange = { title = it },
                         label = { Text("Tiêu đề thông báo *", maxLines = 1) },
-                        placeholder = { Text("VD: Flash Sale Cuối Tuần Giảm 20%") },
+                        placeholder = { Text("VD: Flash sale cuối tuần giảm 20%") },
                         singleLine = true,
                         enabled = !isSending,
                         shape = RoundedCornerShape(12.dp),
@@ -540,9 +540,9 @@ private fun CreateCampaignDialog(
                     // Ảnh minh họa tùy chọn (Cloudinary XOR Link trực tiếp)
                     DualModeImagePicker(
                         state = imageState,
-                        label = "Ảnh banner minh họa (Không bắt buộc)",
+                        label = "Ảnh banner minh họa (không bắt buộc)",
                         filePrefix = "notification",
-                        helperText = "Có thể bỏ trống hoặc chọn 1 trong 2: tải ảnh từ máy lên Cloudinary hay nhập link trực tiếp.",
+                        helperText = "Có thể bỏ trống hoặc chọn 1 trong 2: tải ảnh từ máy hay nhập đường dẫn ảnh trực tiếp.",
                         enabled = !isSending
                     )
                 }

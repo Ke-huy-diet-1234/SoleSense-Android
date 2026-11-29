@@ -296,7 +296,7 @@ fun ProfileScreen(
                             .height(46.dp)
                     ) {
                         Text(
-                            text = "Quay về Bảng điều khiển $userRole",
+                            text = "Quay về bảng điều khiển $userRole",
                             fontWeight = FontWeight.Bold
                         )
                     }

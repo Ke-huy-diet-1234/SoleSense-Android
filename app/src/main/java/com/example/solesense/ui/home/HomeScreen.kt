@@ -164,7 +164,7 @@ fun HomeScreenContent(
         if (isReadOnlyPreview) {
             Toast.makeText(
                 context,
-                "Chế độ Chỉ xem ($userRole): Không thao tác Yêu thích sản phẩm",
+                "Chế độ chỉ xem ($userRole): Không thao tác yêu thích sản phẩm",
                 Toast.LENGTH_SHORT
             ).show()
             return
@@ -210,7 +210,7 @@ fun HomeScreenContent(
                         if (isReadOnlyPreview) {
                             Toast.makeText(
                                 context,
-                                "Chế độ Chỉ xem ($userRole): Không sử dụng danh sách Yêu thích",
+                                "Chế độ chỉ xem ($userRole): Không sử dụng danh sách yêu thích",
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else if (!isLoggedIn) {

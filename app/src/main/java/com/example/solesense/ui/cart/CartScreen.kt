@@ -102,7 +102,7 @@ fun CartScreen(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "Đăng nhập để xem Giỏ hàng",
+                    text = "Đăng nhập để xem giỏ hàng",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1A1A1A)
@@ -306,7 +306,7 @@ fun CartScreen(
                                         favoriteRepository.addFavoritesBatch(productIds)
                                         Toast.makeText(
                                             context,
-                                            "Đã chuyển ${selectedCartItems.size} sản phẩm vào danh sách Yêu thích!",
+                                            "Đã chuyển ${selectedCartItems.size} sản phẩm vào danh sách yêu thích!",
                                             Toast.LENGTH_SHORT
                                         ).show()
                                         isEditMode = false

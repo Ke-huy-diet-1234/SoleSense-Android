@@ -166,7 +166,7 @@ fun SupportDashboardScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Trung tâm Hỗ trợ",
+                                text = "Trung tâm hỗ trợ",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 16.5.sp,
@@ -241,7 +241,7 @@ fun SupportDashboardScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "Hàng chờ Hỗ trợ & Chuyển giao AI",
+                            text = "Hàng chờ hỗ trợ & chuyển giao AI",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -249,7 +249,7 @@ fun SupportDashboardScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Mô hình Một cuộc hội thoại – Một chuyên viên phụ trách. Hỗ trợ tra cứu đơn hàng của khách, kiểm tra tồn kho và gửi câu trả lời mẫu ngay trong khung chat.",
+                            text = "Mô hình một cuộc hội thoại – một chuyên viên phụ trách. Hỗ trợ tra cứu đơn hàng của khách, kiểm tra tồn kho và gửi câu trả lời mẫu ngay trong khung chat.",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = Color(0xFFE0E0E0),
                                 lineHeight = 18.sp
@@ -450,14 +450,14 @@ fun SupportDashboardScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "Xử lý Yêu cầu Đổi/Trả hàng & Phản hồi Đánh giá",
+                            text = "Xử lý yêu cầu đổi/trả hàng & phản hồi đánh giá",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.5.sp,
                             color = Color(0xFF111827)
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Tiếp nhận yêu cầu đổi size, trả hàng và gửi phản hồi chính thức của cửa hàng cho đánh giá của khách.",
+                            text = "Tiếp nhận yêu cầu đổi size/màu, trả hàng hoàn tiền và gửi phản hồi chính thức của cửa hàng cho đánh giá của khách.",
                             fontSize = 12.sp,
                             color = Color(0xFF6B7280)
                         )
@@ -477,7 +477,7 @@ fun SupportDashboardScreen(
                         .navigationBarsPadding()
                 ) {
                     Text(
-                        text = "Xem giao diện Cửa hàng\n(Chế độ Chỉ xem)",
+                        text = "Xem giao diện cửa hàng\n(Chế độ chỉ xem)",
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1A1A1A),
                         textAlign = TextAlign.Center,
@@ -601,7 +601,7 @@ private fun AssignedSupportTicketCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Mở phòng Chat",
+                        text = "Mở phòng chat",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -729,9 +729,9 @@ private fun StaffLiveChatBottomSheet(
     val quickReplies = remember {
         listOf(
             "Xin chào $customerName! Mình là chuyên viên hỗ trợ SoleSense, mình có thể giúp gì cho bạn ạ?",
-            "SoleSense hỗ trợ đổi size miễn phí trong vòng 7 ngày kể từ khi nhận hàng nếu giày còn nguyên tem mác.",
-            "Bảng quy đổi size chuẩn EU: Size 39 (24.5cm), Size 40 (25cm), Size 41 (25.5cm), Size 42 (26.5cm), Size 43 (27cm).",
-            "Bạn có thể chọn Thanh toán VietQR (hệ thống giữ tồn kho 5 phút) hoặc Thanh toán khi nhận hàng (COD) nhé!"
+            "SoleSense hỗ trợ miễn phí đổi size hoặc đổi màu đồng giá trong 7 ngày (kèm 2-5 ảnh thân & đế giày). Với trả hàng hoàn tiền, bạn cung cấp STK sau khi cửa hàng duyệt nhé!",
+            "Bảng quy đổi size chuẩn EU: size 39 (24.5cm), size 40 (25cm), size 41 (25.5cm), size 42 (26.5cm), size 43 (27cm).",
+            "Bạn có thể chọn thanh toán VietQR (hệ thống giữ tồn kho 5 phút) hoặc thanh toán khi nhận hàng (COD) nhé!"
         )
     }
 
@@ -880,7 +880,7 @@ private fun StaffLiveChatBottomSheet(
                             }
                     ) {
                         Text(
-                            text = "📦 Tra cứu Đơn của khách",
+                            text = "📦 Tra cứu đơn của khách",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (activeHelperPanel == "ORDERS") Color.White else Color(0xFF1F2937),
@@ -901,7 +901,7 @@ private fun StaffLiveChatBottomSheet(
                             }
                     ) {
                         Text(
-                            text = "👟 Tra cứu Kho & Gợi ý SP",
+                            text = "👟 Tra cứu kho & gợi ý SP",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (activeHelperPanel == "STOCK") Color.White else Color(0xFF1F2937),

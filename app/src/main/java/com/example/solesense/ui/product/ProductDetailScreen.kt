@@ -65,7 +65,7 @@ fun ProductDetailScreen(
                     if (isReadOnlyPreview) {
                         Toast.makeText(
                             context,
-                            "Chế độ Chỉ xem ($userRole): Không sử dụng Giỏ hàng của khách",
+                            "Chế độ chỉ xem ($userRole): Không sử dụng giỏ hàng của khách",
                             Toast.LENGTH_SHORT
                         ).show()
                     } else {
@@ -162,7 +162,7 @@ fun ProductDetailScreen(
                             if (isReadOnlyPreview) {
                                 Toast.makeText(
                                     context,
-                                    "Chế độ Chỉ xem ($userRole): Không thao tác Yêu thích",
+                                    "Chế độ chỉ xem ($userRole): Không thao tác yêu thích",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             } else {

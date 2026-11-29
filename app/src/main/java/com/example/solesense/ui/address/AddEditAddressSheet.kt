@@ -285,7 +285,7 @@ fun AddEditAddressSheet(
                             validationError = "Vui lòng nhập Tỉnh/Thành phố và Phường xã"
                         }
                         cleanStreet.isEmpty() -> {
-                            validationError = "Vui lòng nhập Tên đường, Tòa nhà, Số nhà"
+                            validationError = "Vui lòng nhập tên đường, tòa nhà, số nhà"
                         }
                         cleanName.isEmpty() -> {
                             validationError = "Vui lòng nhập Họ và tên người nhận"

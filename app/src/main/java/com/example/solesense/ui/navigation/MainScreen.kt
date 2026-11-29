@@ -269,7 +269,7 @@ fun StorefrontPreviewBanner(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Chế độ Chỉ xem giao diện (Read-Only)",
+                    text = "Chế độ chỉ xem giao diện",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = Color.White,
                         fontWeight = FontWeight.Medium,
@@ -371,7 +371,7 @@ fun AppBottomNavigationBar(
                             if (isReadOnlyPreview && (screen == Screen.Cart || screen == Screen.Chat)) {
                                 Toast.makeText(
                                     context,
-                                    "Chế độ Chỉ xem ($previewRoleName): Không sử dụng Giỏ hàng & Chat khách hàng",
+                                    "Chế độ chỉ xem ($previewRoleName): Không sử dụng giỏ hàng & chat khách hàng",
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 return@BottomNavTabItem

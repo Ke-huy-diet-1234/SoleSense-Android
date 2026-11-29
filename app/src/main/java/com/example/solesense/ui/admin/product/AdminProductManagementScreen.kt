@@ -186,7 +186,7 @@ fun AdminProductManagementScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Sản phẩm & Tồn kho",
+                                text = "Sản phẩm & tồn kho",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 16.5.sp
@@ -1282,7 +1282,7 @@ private fun VariantAndStockManagementBottomSheet(
                     modifier = Modifier.height(34.dp)
                 ) {
                     Text(
-                        text = if (isAddingVariant) "Đóng form" else "+ Thêm Size/Màu",
+                        text = if (isAddingVariant) "Đóng form" else "+ Thêm size/màu",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1326,7 +1326,7 @@ private fun VariantAndStockManagementBottomSheet(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "Thêm biến thể mới (Chống trùng Màu + Size)",
+                                    text = "Thêm biến thể mới (chống trùng màu + size)",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 14.sp,
                                     color = Color(0xFF111827)
@@ -1430,7 +1430,7 @@ private fun VariantAndStockManagementBottomSheet(
                                     Button(
                                         onClick = {
                                             if (newVarColor.trim().isBlank() || newVarSize.trim().isBlank()) {
-                                                Toast.makeText(context, "Vui lòng nhập Màu sắc và Size (EU)", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "Vui lòng nhập màu sắc và size (EU)", Toast.LENGTH_SHORT).show()
                                                 return@Button
                                             }
                                             val dup = variants.any {
@@ -1440,7 +1440,7 @@ private fun VariantAndStockManagementBottomSheet(
                                             if (dup) {
                                                 Toast.makeText(
                                                     context,
-                                                    "Biến thể Màu ${newVarColor.trim()} - Size ${newVarSize.trim()} đã tồn tại!",
+                                                    "Biến thể màu ${newVarColor.trim()} - size ${newVarSize.trim()} đã tồn tại!",
                                                     Toast.LENGTH_LONG
                                                 ).show()
                                                 return@Button
@@ -1836,7 +1836,7 @@ private fun VariantAndStockManagementBottomSheet(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Sản phẩm này chưa có biến thể nào. Hãy bấm '+ Thêm Size/Màu'.",
+                                text = "Sản phẩm này chưa có biến thể nào. Hãy bấm '+ Thêm size/màu'.",
                                 color = Color(0xFF6B7280),
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(16.dp)

@@ -256,7 +256,7 @@ fun ExploreScreen(
 
     fun handleFavoriteToggle(product: ProductModel) {
         if (isReadOnlyPreview) {
-            Toast.makeText(context, "Chế độ Chỉ xem ($userRole)", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Chế độ chỉ xem ($userRole)", Toast.LENGTH_SHORT).show()
             return
         }
         if (!isLoggedIn) {

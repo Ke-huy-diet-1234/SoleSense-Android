@@ -501,7 +501,8 @@ object CatalogQueryAnalyzer {
         sb.appendLine("=== 3. CHÍNH SÁCH CỬA HÀNG SOLESENSE ===")
         sb.appendLine("- Thanh toán: Hỗ trợ **COD (Thanh toán khi nhận hàng)** và **Chuyển khoản VietQR**. Đơn VietQR được hệ thống **giữ tồn kho & lượt voucher tạm thời trong 5 phút (300 giây)**; quá 5 phút chưa thanh toán hệ thống tự động nhả kho.")
         sb.appendLine("- Vận chuyển: Giao hàng tiêu chuẩn **30.000đ** (dự kiến **2 - 3 ngày**); Giao hàng nhanh / hỏa tốc **60.000đ**.")
-        sb.appendLine("- Đổi size & Trả hàng / Hoàn tiền: Hỗ trợ gửi yêu cầu **đổi size hoặc trả hàng hoàn tiền trong vòng 7 ngày** kể từ khi nhận hàng thành công (giày còn nguyên tem mác, hộp, chưa qua sử dụng thực tế ngoài trời hoặc có lỗi từ nhà sản xuất). Đơn VietQR hủy hợp lệ / trả hàng được hoàn tiền minh bạch về tài khoản ngân hàng.")
+        sb.appendLine("- Đổi hàng (Đổi size / màu đồng giá) trong 7 ngày: Miễn phí đổi size hoặc đổi màu cùng mẫu (đồng giá) lần đầu trong vòng 7 ngày kể từ khi nhận hàng (yêu cầu chụp 2 - 5 ảnh thân giày & mặt dưới đế giày chưa mòn, còn tem hộp). Khi duyệt, kho tự động giữ sẵn đôi mới trong 7 ngày chờ thu hồi đôi cũ; muốn đổi sang mẫu giày khác hoặc chênh lệch giá thì chọn Trả hàng hoàn tiền và đặt đơn mới.")
+        sb.appendLine("- Trả hàng & Hoàn tiền (7 ngày): Áp dụng khi sản phẩm lỗi NSX, giao sai mẫu, hư hỏng vận chuyển, khác mô tả hoặc hết size thay thế (chụp 2 - 5 ảnh giày bao gồm mặt đế). Chưa cần nhập STK lúc gửi yêu cầu; ngay sau khi cửa hàng duyệt, bạn cung cấp STK ngân hàng trên chi tiết đơn. Khi kho kiểm định đạt, Admin chuyển khoản đính kèm ảnh biên lai bắt buộc và chờ bạn xác nhận đã nhận tiền (tự động hoàn tất sau 3 ngày nếu không có khiếu nại). Đơn gộp nhiều sản phẩm có voucher được hoàn theo tỷ lệ giá trị thực trả (prorated). Đơn VietQR đã thanh toán khi hủy hợp lệ cũng áp dụng đúng chuẩn hoàn tiền minh bạch kèm ảnh biên lai và xác nhận 2 chiều.")
         sb.appendLine()
         sb.appendLine("=== 4. HỆ THỐNG THƯƠNG HIỆU (${mergedBrands.size} HÃNG) & DANH MỤC (${categoryNames.size} NHÓM) ===")
         sb.appendLine("- Thương hiệu phân phối chính hãng: ${mergedBrands.joinToString(", ")}.")
@@ -1367,10 +1368,10 @@ object CatalogQueryAnalyzer {
 
         if (PolicyTopic.EXCHANGE_RETURN in policyTopics) {
             sections.add(
-                "🔄 **Chính sách Đổi size & Trả hàng / Hoàn tiền (7 ngày)**:\n" +
-                    "• Hỗ trợ gửi yêu cầu **đổi size hoặc trả hàng hoàn tiền trong vòng 7 ngày** kể từ khi đơn hàng giao thành công.\n" +
-                    "• Điều kiện: Giày còn nguyên tem mác, hộp nguyên vẹn, chưa qua sử dụng thực tế ngoài trời (hoặc phát sinh lỗi từ nhà sản xuất / giao nhầm mẫu).\n" +
-                    "• Với đơn đã thanh toán VietQR khi hủy hợp lệ hoặc trả hàng được duyệt, SoleSense hoàn tiền minh bạch về tài khoản ngân hàng của bạn."
+                "🔄 **Chính sách Đổi hàng & Trả hàng hoàn tiền (trong 7 ngày)**:\n" +
+                    "• **Đổi hàng (miễn phí đổi size / màu đồng giá lần đầu)**: Áp dụng cho các biến thể còn hàng đồng giá trong cùng mẫu giày (khi gửi yêu cầu cần chụp **2 – 5 ảnh**, bắt buộc có ảnh thân giày và **mặt dưới đế giày** chưa mòn). Ngay khi cửa hàng duyệt, hệ thống tự động **giữ chỗ đôi mới trong 7 ngày** chờ thu hồi đôi cũ về kho kiểm định. Nếu muốn đổi sang mẫu giày khác, bạn chỉ cần chọn Trả hàng hoàn tiền rồi đặt đơn mới.\n" +
+                    "• **Trả hàng & hoàn tiền**: Áp dụng khi lỗi nhà sản xuất, giao sai mẫu, hư hỏng vận chuyển, khác mô tả hoặc hết size thay thế. Bạn **không cần nhập STK lúc gửi yêu cầu**; ngay sau khi cửa hàng duyệt, bạn nhập số tài khoản ngân hàng ngay trên đơn hàng.\n" +
+                    "• **Hoàn tiền minh bạch 2 chiều (cả trả hàng & hủy đơn VietQR đã thanh toán)**: Sau khi kho kiểm định đạt, Quản trị viên chuyển khoản kèm **ảnh biên lai bắt buộc** và chờ bạn bấm xác nhận đã nhận tiền (hoặc báo khúc mắc kết nối CSKH ngay; tự động hoàn tất sau **3 ngày** nếu không có khiếu nại). Đơn gộp có voucher được tính hoàn công bằng theo tỷ lệ giá trị thực trả."
             )
         }
 

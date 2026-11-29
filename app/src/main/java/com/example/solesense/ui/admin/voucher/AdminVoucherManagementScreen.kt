@@ -141,7 +141,7 @@ fun AdminVoucherManagementScreen(
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Quản lý Voucher",
+                            text = "Quản lý voucher",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 19.sp,
@@ -704,7 +704,7 @@ private fun CreateVoucherDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isEditMode) "Chỉnh sửa Voucher" else "Tạo voucher mới",
+                    text = if (isEditMode) "Chỉnh sửa voucher" else "Tạo voucher mới",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
@@ -981,7 +981,7 @@ private fun VoucherDetailDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Chi tiết Voucher: ${voucher.code}",
+                text = "Chi tiết voucher: ${voucher.code}",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
         },

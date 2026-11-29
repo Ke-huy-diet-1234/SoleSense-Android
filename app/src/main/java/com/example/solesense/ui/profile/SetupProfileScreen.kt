@@ -197,7 +197,7 @@ fun SetupProfileScreen(
                                 return@Button
                             }
                             if (cleanPhone.isBlank() || cleanPhone.length < 9) {
-                                Toast.makeText(context, "Vui lòng nhập Số điện thoại hợp lệ", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Vui lòng nhập số điện thoại hợp lệ", Toast.LENGTH_SHORT).show()
                                 return@Button
                             }
                             if (cleanDetail.isBlank() && cleanProvince.isBlank()) {
