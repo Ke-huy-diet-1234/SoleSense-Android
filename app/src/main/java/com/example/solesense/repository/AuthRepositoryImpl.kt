@@ -25,7 +25,7 @@ class AuthRepositoryImpl(
         return try {
             val userDocRef = firestore.collection("users").document(firebaseUser.uid)
             val snapshot = userDocRef.get().await()
-            if (snapshot.exists()) {
+            val finalUser = if (snapshot.exists()) {
                 val parsed = snapshot.toSafeUser(firebaseUser.uid)
                 parsed.copy(
                     userId = firebaseUser.uid,
@@ -34,43 +34,23 @@ class AuthRepositoryImpl(
                     avatarUrl = parsed.avatarUrl?.takeIf { it.isNotBlank() } ?: firebaseUser.photoUrl?.toString().orEmpty()
                 )
             } else {
-                val emailQuery = if (!firebaseUser.email.isNullOrBlank()) {
-                    firestore.collection("users")
-                        .whereEqualTo("email", firebaseUser.email)
-                        .get()
-                        .await()
-                } else null
-                val matchedDoc = emailQuery?.documents?.firstOrNull()
-
-                if (matchedDoc != null) {
-                    val parsed = matchedDoc.toSafeUser(firebaseUser.uid)
-                    val merged = parsed.copy(
-                        userId = firebaseUser.uid,
-                        fullName = parsed.fullName.ifBlank { firebaseUser.displayName ?: "Khách hàng" },
-                        email = parsed.email.ifBlank { firebaseUser.email ?: "" },
-                        avatarUrl = parsed.avatarUrl?.takeIf { it.isNotBlank() } ?: firebaseUser.photoUrl?.toString().orEmpty()
-                    )
-                    userDocRef.set(merged, com.google.firebase.firestore.SetOptions.merge()).await()
-                    merged
-                } else {
-                    val fallbackRole = when {
-                        firebaseUser.email?.contains("admin", ignoreCase = true) == true -> "ADMIN"
-                        firebaseUser.email?.contains("support", ignoreCase = true) == true -> "SUPPORT"
-                        else -> "CUSTOMER"
-                    }
-                    val newUser = User(
-                        userId = firebaseUser.uid,
-                        fullName = firebaseUser.displayName ?: "Khách hàng",
-                        email = firebaseUser.email ?: "",
-                        avatarUrl = firebaseUser.photoUrl?.toString() ?: "",
-                        role = fallbackRole,
-                        status = "ACTIVE",
-                        isVerified = true
-                    )
-                    userDocRef.set(newUser).await()
-                    newUser
-                }
+                val newUser = User(
+                    userId = firebaseUser.uid,
+                    fullName = firebaseUser.displayName ?: "Khách hàng",
+                    email = firebaseUser.email ?: "",
+                    avatarUrl = firebaseUser.photoUrl?.toString() ?: "",
+                    role = "CUSTOMER",
+                    status = "ACTIVE",
+                    isVerified = true
+                )
+                userDocRef.set(newUser).await()
+                newUser
             }
+            if (finalUser.status.uppercase() == "BLOCKED") {
+                auth.signOut()
+                return null
+            }
+            finalUser
         } catch (e: Exception) {
             User(
                 userId = firebaseUser.uid,
@@ -118,38 +98,18 @@ class AuthRepositoryImpl(
                     avatarUrl = existing.avatarUrl?.takeIf { it.isNotBlank() } ?: firebaseUser.photoUrl?.toString().orEmpty()
                 )
             } else {
-                val emailQuery = if (!firebaseUser.email.isNullOrBlank()) {
-                    firestore.collection("users")
-                        .whereEqualTo("email", firebaseUser.email)
-                        .get()
-                        .await()
-                } else null
-                val matchedDoc = emailQuery?.documents?.firstOrNull()
-
-                if (matchedDoc != null) {
-                    val existing = matchedDoc.toSafeUser(firebaseUser.uid)
-                    val merged = existing.copy(
-                        userId = firebaseUser.uid,
-                        fullName = existing.fullName.ifBlank { firebaseUser.displayName ?: "Khách hàng" },
-                        email = existing.email.ifBlank { firebaseUser.email ?: "" },
-                        avatarUrl = existing.avatarUrl?.takeIf { it.isNotBlank() } ?: firebaseUser.photoUrl?.toString().orEmpty()
-                    )
-                    userDocRef.set(merged, com.google.firebase.firestore.SetOptions.merge()).await()
-                    merged
-                } else {
-                    val newUser = User(
-                        userId = firebaseUser.uid,
-                        fullName = firebaseUser.displayName ?: "Khách hàng",
-                        email = firebaseUser.email ?: "",
-                        avatarUrl = firebaseUser.photoUrl?.toString() ?: "",
-                        role = "CUSTOMER",
-                        status = "ACTIVE",
-                        isVerified = true,
-                        provider = "google"
-                    )
-                    userDocRef.set(newUser).await()
-                    newUser
-                }
+                val newUser = User(
+                    userId = firebaseUser.uid,
+                    fullName = firebaseUser.displayName ?: "Khách hàng",
+                    email = firebaseUser.email ?: "",
+                    avatarUrl = firebaseUser.photoUrl?.toString() ?: "",
+                    role = "CUSTOMER",
+                    status = "ACTIVE",
+                    isVerified = true,
+                    provider = "google"
+                )
+                userDocRef.set(newUser).await()
+                newUser
             }
             if (finalUser.status.uppercase() == "BLOCKED") {
                 auth.signOut()
@@ -211,31 +171,17 @@ class AuthRepositoryImpl(
             val finalUser = if (snapshot.exists()) {
                 snapshot.toSafeUser(firebaseUser.uid)
             } else {
-                val emailQuery = firestore.collection("users")
-                    .whereEqualTo("email", email.trim())
-                    .get()
-                    .await()
-                val matchedDoc = emailQuery.documents.firstOrNull()
-                if (matchedDoc != null) {
-                    matchedDoc.toSafeUser(firebaseUser.uid)
-                } else {
-                    val inferredRole = when {
-                        email.contains("admin", ignoreCase = true) -> "ADMIN"
-                        email.contains("support", ignoreCase = true) -> "SUPPORT"
-                        else -> "CUSTOMER"
-                    }
-                    val newUser = User(
-                        userId = firebaseUser.uid,
-                        fullName = firebaseUser.displayName ?: email.substringBefore("@"),
-                        email = email.trim(),
-                        role = inferredRole,
-                        status = "ACTIVE",
-                        isVerified = true,
-                        provider = "password"
-                    )
-                    userDocRef.set(newUser).await()
-                    newUser
-                }
+                val newUser = User(
+                    userId = firebaseUser.uid,
+                    fullName = firebaseUser.displayName ?: email.substringBefore("@"),
+                    email = email.trim(),
+                    role = "CUSTOMER",
+                    status = "ACTIVE",
+                    isVerified = true,
+                    provider = "password"
+                )
+                userDocRef.set(newUser).await()
+                newUser
             }
             if (finalUser.status.uppercase() == "BLOCKED") {
                 auth.signOut()

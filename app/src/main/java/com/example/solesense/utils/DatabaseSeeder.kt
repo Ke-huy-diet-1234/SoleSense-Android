@@ -23,9 +23,27 @@ class DatabaseSeeder {
         const val CURRENT_CATALOG_VERSION = 10
     }
 
+    private suspend fun isCurrentUserAdmin(): Boolean {
+        val currentFirebaseUser = auth.currentUser ?: return false
+        val cachedUser = UserSessionManager.currentUser.value
+        if (cachedUser != null && cachedUser.userId == currentFirebaseUser.uid) {
+            return cachedUser.role.equals("ADMIN", ignoreCase = true) &&
+                !cachedUser.status.equals("BLOCKED", ignoreCase = true)
+        }
+        return try {
+            val snap = db.collection("users").document(currentFirebaseUser.uid).get().await()
+            val role = snap.getString("role") ?: "CUSTOMER"
+            val status = snap.getString("status") ?: "ACTIVE"
+            role.equals("ADMIN", ignoreCase = true) && !status.equals("BLOCKED", ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
      * Tự động kiểm tra và bơm danh mục sản phẩm dày (13 mẫu giày, 6 hãng, 45+ biến thể)
      * nếu Firestore chưa được cập nhật phiên bản mới nhất.
+     * Chỉ thực thi ghi dữ liệu khi tài khoản hiện tại đã đăng nhập với quyền ADMIN.
      */
     suspend fun ensureRichCatalogSeeded(): Boolean {
         return try {
@@ -39,6 +57,10 @@ class DatabaseSeeder {
             } catch (_: Exception) { 0 }
 
             if (currentVer < CURRENT_CATALOG_VERSION || existingProductsCount < 10) {
+                if (!isCurrentUserAdmin()) {
+                    Log.d(TAG, "Bỏ qua seed catalog vì tài khoản hiện tại chưa đăng nhập hoặc không phải ADMIN.")
+                    return false
+                }
                 Log.d(TAG, "Đang bơm dữ liệu dày lên Firestore (Phiên bản: $CURRENT_CATALOG_VERSION)...")
                 val success = seedMockDataToFirestore()
                 if (success) {
@@ -50,12 +72,16 @@ class DatabaseSeeder {
                 true
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Kiểm tra version lỗi: ${e.message}, tiến hành bơm dữ liệu...")
-            seedMockDataToFirestore()
+            Log.w(TAG, "Kiểm tra version catalog thất bại (${e.message}), bỏ qua tự động seed để tránh vòng lặp PERMISSION_DENIED.")
+            false
         }
     }
 
     suspend fun seedMockDataToFirestore(): Boolean {
+        if (!isCurrentUserAdmin()) {
+            Log.w(TAG, "Từ chối seedMockDataToFirestore(): chỉ ADMIN mới được phép ghi catalog.")
+            return false
+        }
         try {
             val now = Timestamp.now()
             val oneMonthLater = Timestamp(Date(System.currentTimeMillis() + 30L * 24 * 3600 * 1000))

@@ -2,6 +2,8 @@ package com.example.solesense.ui.checkout
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.solesense.data.repository.ProductRepository
+import com.example.solesense.model.catalog.Product
 import com.example.solesense.model.order.OrderItem
 import com.example.solesense.model.order.Voucher
 import com.example.solesense.model.user.Address
@@ -9,6 +11,7 @@ import com.example.solesense.repository.AddressRepository
 import com.example.solesense.repository.CartRepository
 import com.example.solesense.repository.OrderRepository
 import com.example.solesense.repository.VoucherRepository
+import com.example.solesense.repository.VoucherScopeRules
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,12 +28,15 @@ class CheckoutViewModel : ViewModel() {
     private val voucherRepository = VoucherRepository()
     private val orderRepository = OrderRepository()
     private val cartRepository = CartRepository()
+    private val productRepository = ProductRepository()
 
     private val _uiState = MutableStateFlow(CheckoutUiState())
     val uiState: StateFlow<CheckoutUiState> = _uiState.asStateFlow()
 
     private var qrCountdownJob: Job? = null
     private var paymentListenerJob: Job? = null
+    private var hasCompletedQrPayment: Boolean = false
+    private var productCatalogMap: Map<String, Product> = emptyMap()
 
     init {
         initializeCheckout()
@@ -264,15 +270,17 @@ class CheckoutViewModel : ViewModel() {
                     }
                 }
             }
+            productRepository.getProducts().onSuccess { dbProducts ->
+                productCatalogMap = dbProducts.associateBy { it.productId }
+                recalculateTotals()
+            }
             voucherRepository.getActiveVouchers().onSuccess { dbVouchers ->
-                if (dbVouchers.isNotEmpty()) {
-                    _uiState.update {
-                        it.copy(
-                            availableVouchers = dbVouchers
-                        )
-                    }
-                    recalculateTotals()
+                _uiState.update {
+                    it.copy(
+                        availableVouchers = dbVouchers
+                    )
                 }
+                recalculateTotals()
             }
         }
     }
@@ -334,16 +342,36 @@ class CheckoutViewModel : ViewModel() {
         _uiState.update { it.copy(isVoucherSheetVisible = false) }
     }
 
+    private suspend fun ensureCatalogLoadedForItems(items: List<OrderItem>) {
+        val missingIds = items.map { it.productId }.filter { it.isNotBlank() && !productCatalogMap.containsKey(it) }.distinct()
+        if (missingIds.isEmpty()) return
+        val updated = productCatalogMap.toMutableMap()
+        if (updated.isEmpty()) {
+            productRepository.getProducts().onSuccess { list ->
+                list.forEach { updated[it.productId] = it }
+            }
+        }
+        missingIds.filter { !updated.containsKey(it) }.forEach { pid ->
+            productRepository.getProductById(pid).onSuccess { p ->
+                updated[p.productId] = p
+            }
+        }
+        productCatalogMap = updated
+    }
+
     fun applyVoucherCode(customCode: String? = null) {
         val code = (customCode ?: _uiState.value.voucherInput).trim().uppercase()
         if (code.isEmpty()) return
 
         viewModelScope.launch {
+            ensureCatalogLoadedForItems(_uiState.value.items)
             val userId = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
             when (val result = voucherRepository.validateVoucher(
                 voucherCodeOrVoucher = code,
                 cartItems = _uiState.value.items,
-                userId = userId
+                userId = userId,
+                productsById = productCatalogMap.ifEmpty { null },
+                shippingFee = _uiState.value.shippingFee
             )) {
                 is com.example.solesense.repository.VoucherValidationResult.Valid -> {
                     _uiState.update {
@@ -371,11 +399,14 @@ class CheckoutViewModel : ViewModel() {
 
     fun selectVoucher(voucher: Voucher) {
         viewModelScope.launch {
+            ensureCatalogLoadedForItems(_uiState.value.items)
             val userId = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
             when (val result = voucherRepository.validateVoucher(
                 voucherCodeOrVoucher = voucher,
                 cartItems = _uiState.value.items,
-                userId = userId
+                userId = userId,
+                productsById = productCatalogMap.ifEmpty { null },
+                shippingFee = _uiState.value.shippingFee
             )) {
                 is com.example.solesense.repository.VoucherValidationResult.Valid -> {
                     _uiState.update {
@@ -471,10 +502,13 @@ class CheckoutViewModel : ViewModel() {
             // Kiểm tra lại Voucher lần cuối ngay tại thời điểm bấm Đặt hàng
             val currentVoucher = _uiState.value.appliedVoucher
             if (currentVoucher != null) {
+                ensureCatalogLoadedForItems(_uiState.value.items)
                 when (val vRes = voucherRepository.validateVoucher(
                     voucherCodeOrVoucher = currentVoucher,
                     cartItems = _uiState.value.items,
-                    userId = uid
+                    userId = uid,
+                    productsById = productCatalogMap.ifEmpty { null },
+                    shippingFee = _uiState.value.shippingFee
                 )) {
                     is com.example.solesense.repository.VoucherValidationResult.Invalid -> {
                         _uiState.update {
@@ -541,6 +575,7 @@ class CheckoutViewModel : ViewModel() {
                             .toInt()
                             .coerceAtLeast(0)
 
+                        hasCompletedQrPayment = false
                         _uiState.update {
                             it.copy(
                                 isSubmittingOrder = false,
@@ -618,7 +653,12 @@ class CheckoutViewModel : ViewModel() {
         // 1. Lắng nghe Realtime từ Firestore: nếu Admin đổi status = SUCCESS thì tự động hoàn tất!
         paymentListenerJob = viewModelScope.launch {
             orderRepository.observePaymentStatus(paymentId).collect { payment ->
-                if (payment?.status == "SUCCESS" && _uiState.value.activePayment != null && !_uiState.value.isQrExpired) {
+                if (payment?.status == "SUCCESS" &&
+                    !hasCompletedQrPayment &&
+                    _uiState.value.activePayment != null &&
+                    !_uiState.value.isQrExpired
+                ) {
+                    hasCompletedQrPayment = true
                     qrCountdownJob?.cancel()
                     removePurchasedItemsFromCart(_uiState.value.items)
                     CheckoutSessionHolder.clearSession()
@@ -743,6 +783,7 @@ class CheckoutViewModel : ViewModel() {
         onError: (String) -> Unit
     ) {
         val state = _uiState.value
+        if (state.isProcessingQrAction || hasCompletedQrPayment) return
         val order = state.activeOrder ?: return
         val payment = state.activePayment ?: return
 
@@ -753,13 +794,16 @@ class CheckoutViewModel : ViewModel() {
             return
         }
 
+        // Hủy listener trước khi gọi confirmQrPayment để tránh chạy trùng callback thành công (C-APP-01-F2)
+        paymentListenerJob?.cancel()
+        hasCompletedQrPayment = true
+
         viewModelScope.launch {
             _uiState.update { it.copy(isProcessingQrAction = true) }
             val result = orderRepository.confirmQrPayment(order.orderId, payment.paymentId)
             result.fold(
                 onSuccess = {
                     qrCountdownJob?.cancel()
-                    paymentListenerJob?.cancel()
                     removePurchasedItemsFromCart(state.items)
                     CheckoutSessionHolder.clearSession()
                     val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
@@ -792,7 +836,15 @@ class CheckoutViewModel : ViewModel() {
                     }
                 },
                 onFailure = { e ->
+                    hasCompletedQrPayment = false
                     _uiState.update { it.copy(isProcessingQrAction = false) }
+                    if (!_uiState.value.isQrExpired && _uiState.value.activePayment != null) {
+                        startQrCountdownAndRealtimeListener(
+                            orderId = order.orderId,
+                            paymentId = payment.paymentId,
+                            onOrderCompleted = onOrderCompleted
+                        )
+                    }
                     onError(e.message ?: "Lỗi xác nhận thanh toán")
                 }
             )
@@ -837,15 +889,27 @@ class CheckoutViewModel : ViewModel() {
             val shippingFee = state.selectedShippingMethod?.fee ?: 0.0
             val voucher = state.appliedVoucher
 
+            val applicableSubtotal = if (voucher != null) {
+                VoucherScopeRules.calculateApplicableSubtotal(state.items, voucher, productCatalogMap)
+            } else {
+                0.0
+            }
+            val hasApplicableItems = voucher != null && (
+                voucher.scope.trim().uppercase() == "ALL" ||
+                    VoucherScopeRules.getApplicableItems(state.items, voucher, productCatalogMap).isNotEmpty()
+                )
+
             // Voucher chỉ có hiệu lực khi:
-            // 1. Trạng thái thực tế là "ACTIVE" (chưa hết hạn, đã bắt đầu, chưa hết lượt, isEnabled = true)
-            // 2. Giá trị đơn hàng phải đạt tối thiểu minOrderValue
+            // 1. Trạng thái thực tế là "ACTIVE"
+            // 2. Có ít nhất 1 sản phẩm thuộc phạm vi áp dụng
+            // 3. Giá trị phần sản phẩm hợp lệ (applicableSubtotal) đạt tối thiểu minOrderValue
             val isVoucherValid = voucher != null &&
-                    voucher.calculateStatus() == "ACTIVE" &&
-                    subtotal >= voucher.minOrderValue
+                voucher.calculateStatus() == "ACTIVE" &&
+                hasApplicableItems &&
+                applicableSubtotal >= voucher.minOrderValue
 
             val effectiveVoucher = if (isVoucherValid) voucher else null
-            val discount = effectiveVoucher?.calculateDiscountAmount(subtotal) ?: 0.0
+            val discount = effectiveVoucher?.calculateDiscountAmount(applicableSubtotal, shippingFee) ?: 0.0
             val total = max(0.0, subtotal + shippingFee - discount)
 
             state.copy(

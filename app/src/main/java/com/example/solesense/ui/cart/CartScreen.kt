@@ -138,8 +138,9 @@ fun CartScreen(
         return
     }
 
-    val isAllSelected = cartItems.isNotEmpty() && selectedItemIds.size == cartItems.size
-    val selectedCartItems = cartItems.filter { selectedItemIds.contains(it.itemId) }
+    val selectableCartItems = cartItems.filter { isEditMode || it.maxStock > 0 }
+    val isAllSelected = selectableCartItems.isNotEmpty() && selectableCartItems.all { selectedItemIds.contains(it.itemId) }
+    val selectedCartItems = cartItems.filter { selectedItemIds.contains(it.itemId) && (isEditMode || it.maxStock > 0) }
     val totalAmount = selectedCartItems.sumOf { it.unitPrice * it.quantity }.toLong()
 
     Scaffold(
@@ -190,7 +191,14 @@ fun CartScreen(
                                     ),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable { isEditMode = !isEditMode }
+                                        .clickable {
+                                            val nextEdit = !isEditMode
+                                            isEditMode = nextEdit
+                                            if (!nextEdit) {
+                                                val inStockIds = cartItems.filter { it.maxStock > 0 }.map { it.itemId }.toSet()
+                                                selectedItemIds = selectedItemIds.intersect(inStockIds)
+                                            }
+                                        }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
@@ -237,7 +245,7 @@ fun CartScreen(
                                     selectedItemIds = if (isAllSelected) {
                                         emptySet()
                                     } else {
-                                        cartItems.map { it.itemId }.toSet()
+                                        selectableCartItems.map { it.itemId }.toSet()
                                     }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -251,13 +259,13 @@ fun CartScreen(
                                         selectedItemIds = if (isAllSelected) {
                                             emptySet()
                                         } else {
-                                            cartItems.map { it.itemId }.toSet()
+                                            selectableCartItems.map { it.itemId }.toSet()
                                         }
                                     }
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Chọn tất cả (${selectedItemIds.size}/${cartItems.size})",
+                                    text = "Chọn tất cả (${selectedItemIds.size}/${selectableCartItems.size})",
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.5.sp,

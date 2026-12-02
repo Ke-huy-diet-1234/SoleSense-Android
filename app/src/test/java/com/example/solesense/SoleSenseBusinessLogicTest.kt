@@ -8,6 +8,7 @@ import com.example.solesense.model.support.Notification
 import com.example.solesense.model.user.Address
 import com.example.solesense.push.FcmTokenManager
 import com.example.solesense.push.PushNotificationHelper
+import com.example.solesense.repository.VoucherScopeRules
 import com.example.solesense.ui.checkout.CheckoutSessionHolder
 import com.example.solesense.utils.removeVietnameseAccents
 import com.example.solesense.utils.toProductModel
@@ -261,5 +262,120 @@ class SoleSenseBusinessLogicTest {
         assertEquals("admin_product", PushNotificationHelper.buildDeepLinkRoute("ADMIN", "ADMIN_PRODUCT", "p_1"))
         assertEquals("admin_voucher", PushNotificationHelper.buildDeepLinkRoute("ADMIN", "ADMIN_VOUCHER", "v_1"))
         assertEquals("admin_ops_returns", PushNotificationHelper.buildDeepLinkRoute("ADMIN", "RETURN_REQUEST", "ord_1"))
+    }
+
+    // =========================================================================
+    // 6. KIỂM THỬ VOUCHER SCOPE (CATEGORY/BRAND/PRODUCT), APPLICABLE SUBTOTAL & FREE_SHIPPING CAP (A4)
+    // =========================================================================
+
+    @Test
+    fun voucherScopeRules_running15CategoryScope_matchesActualProductCategoryIdAndCalculatesScopedDiscount() {
+        val running15 = Voucher(
+            voucherId = "vc_running15",
+            code = "RUNNING15",
+            discountType = "PERCENT",
+            discountValue = 15.0,
+            maxDiscountAmount = 500_000.0,
+            minOrderValue = 500_000.0,
+            scope = "CATEGORY",
+            applicableCategoryIds = listOf("running")
+        )
+        val productsById = mapOf(
+            "nike_pegasus_41_fd2722_102" to Product(
+                productId = "nike_pegasus_41_fd2722_102",
+                name = "Nike Pegasus 41",
+                brandId = "nike",
+                categoryId = "running"
+            ),
+            "puma_deviate_nitro_2_376807" to Product(
+                productId = "puma_deviate_nitro_2_376807",
+                name = "Puma Deviate Nitro 2",
+                brandId = "puma",
+                categoryId = "running"
+            ),
+            "adidas_samba_og_b75806" to Product(
+                productId = "adidas_samba_og_b75806",
+                name = "Adidas Samba OG",
+                brandId = "adidas",
+                categoryId = "lifestyle"
+            )
+        )
+
+        val pegasusItem = OrderItem(
+            itemId = "i1",
+            productId = "nike_pegasus_41_fd2722_102",
+            productName = "Nike Pegasus 41",
+            unitPrice = 3_200_000.0,
+            quantity = 1
+        )
+        val sambaItem = OrderItem(
+            itemId = "i2",
+            productId = "adidas_samba_og_b75806",
+            productName = "Adidas Samba OG",
+            unitPrice = 2_700_000.0,
+            quantity = 1
+        )
+        val mixedCart = listOf(pegasusItem, sambaItem)
+
+        // Dù productId không chứa chuỗi "running", Pegasus vẫn khớp nhờ Product.categoryId == "running"
+        val applicableItems = VoucherScopeRules.getApplicableItems(mixedCart, running15, productsById)
+        assertEquals(1, applicableItems.size)
+        assertEquals("nike_pegasus_41_fd2722_102", applicableItems.first().productId)
+
+        // applicableSubtotal chỉ tính 3.200.000đ (không cộng Samba 2.700.000đ)
+        val applicableSubtotal = VoucherScopeRules.calculateApplicableSubtotal(mixedCart, running15, productsById)
+        assertEquals(3_200_000.0, applicableSubtotal, 0.01)
+
+        // 15% của 3.200.000đ = 480.000đ (không bị tính nhầm trên tổng giỏ 5.900.000đ thành trần 500.000đ)
+        assertEquals(480_000.0, running15.calculateDiscountAmount(applicableSubtotal), 0.01)
+
+        // Kiểm tra ngưỡng minOrderValue phải xét theo applicableSubtotal (400k < 500k), không xét tổng giỏ (3.1M)
+        val cheapRunningItem = pegasusItem.copy(productId = "puma_deviate_nitro_2_376807", unitPrice = 400_000.0)
+        val lowScopeSubtotal = VoucherScopeRules.calculateApplicableSubtotal(listOf(cheapRunningItem, sambaItem), running15, productsById)
+        assertEquals(400_000.0, lowScopeSubtotal, 0.01)
+        assertTrue(lowScopeSubtotal < running15.minOrderValue)
+    }
+
+    @Test
+    fun voucherScopeRules_brandAndProductScopes_matchExactCatalogMetadata() {
+        val brandVoucher = Voucher(
+            voucherId = "vc_nike",
+            scope = "BRAND",
+            applicableBrandIds = listOf("nike")
+        )
+        val productVoucher = Voucher(
+            voucherId = "vc_prod",
+            scope = "PRODUCT",
+            applicableProductIds = listOf("custom_prod_01")
+        )
+        val productsById = mapOf(
+            "custom_prod_01" to Product(productId = "custom_prod_01", brandId = "nike", categoryId = "running"),
+            "nike_named_adidas" to Product(productId = "nike_named_adidas", brandId = "adidas", categoryId = "lifestyle")
+        )
+
+        val nikeItem = OrderItem(itemId = "1", productId = "custom_prod_01", unitPrice = 1_500_000.0, quantity = 1)
+        val nonNikeItem = OrderItem(itemId = "2", productId = "nike_named_adidas", unitPrice = 2_000_000.0, quantity = 1)
+        val items = listOf(nikeItem, nonNikeItem)
+
+        val brandMatched = VoucherScopeRules.getApplicableItems(items, brandVoucher, productsById)
+        assertEquals(listOf("custom_prod_01"), brandMatched.map { it.productId })
+        assertEquals(1_500_000.0, VoucherScopeRules.calculateApplicableSubtotal(items, brandVoucher, productsById), 0.01)
+
+        val prodMatched = VoucherScopeRules.getApplicableItems(items, productVoucher, productsById)
+        assertEquals(listOf("custom_prod_01"), prodMatched.map { it.productId })
+    }
+
+    @Test
+    fun voucher_freeShipping_capsDiscountAtActualShippingFee() {
+        val freeShip50k = Voucher(
+            discountType = "FREE_SHIPPING",
+            discountValue = 50_000.0
+        )
+        // Phí ship tiêu chuẩn 30.000đ -> chỉ được giảm tối đa 30.000đ (không trừ lẹm vào tiền giày)
+        assertEquals(30_000.0, freeShip50k.calculateDiscountAmount(1_000_000.0, shippingFee = 30_000.0), 0.01)
+        // Phí ship hỏa tốc 60.000đ -> giảm đủ mức voucher 50.000đ
+        assertEquals(50_000.0, freeShip50k.calculateDiscountAmount(1_000_000.0, shippingFee = 60_000.0), 0.01)
+        // Phí ship 0đ -> giảm 0đ
+        assertEquals(0.0, freeShip50k.calculateDiscountAmount(1_000_000.0, shippingFee = 0.0), 0.01)
     }
 }

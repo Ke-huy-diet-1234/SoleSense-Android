@@ -107,16 +107,23 @@ object UserSessionManager {
 
         scope.launch {
             val user = authRepository.getCurrentSessionUser()
-            if (user != null) {
+            if (user != null && user.status.uppercase() != "BLOCKED") {
                 _currentUser.value = user
                 _sessionState.value = AppAuthSessionState.Authenticated(user)
                 syncUserBadgesAndFavorites(user.userId)
                 FcmTokenManager.syncTokenAndTopicsForUser(user)
             } else {
+                if (user?.status?.uppercase() == "BLOCKED") {
+                    authRepository.signOut()
+                }
+                userDocListener?.remove()
+                userDocListener = null
                 _currentUser.value = null
                 _sessionState.value = AppAuthSessionState.Guest
                 CartRepository.resetBadgeCounts()
                 FavoriteRepository.clearFavoritesState()
+                NotificationRepository.updateUnreadCount(0)
+                CheckoutSessionHolder.clearSession()
             }
         }
     }
@@ -128,6 +135,10 @@ object UserSessionManager {
             if (snap.exists()) {
                 val current = _currentUser.value
                 val fresh = snap.toSafeUser(uid)
+                if (fresh.status.uppercase() == "BLOCKED") {
+                    signOut()
+                    return
+                }
                 val merged = if (current != null) {
                     fresh.copy(
                         fullName = fresh.fullName.ifBlank { current.fullName },
@@ -145,9 +156,11 @@ object UserSessionManager {
         } catch (_: Exception) {}
 
         val user = authRepository.getCurrentSessionUser()
-        if (user != null) {
+        if (user != null && user.status.uppercase() != "BLOCKED") {
             _currentUser.value = user
             _sessionState.value = AppAuthSessionState.Authenticated(user)
+        } else {
+            signOut()
         }
     }
 

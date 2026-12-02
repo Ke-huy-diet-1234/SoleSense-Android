@@ -608,4 +608,115 @@ class OrderRefundReturnLogicTest {
         assertEquals("Đã hoàn tiền: 27/11/2026", OrderFlowRules.formatCompletedOrderDateLabel(returnedOrder))
         assertNull(Order().completedAt)
     }
+
+    @Test
+    fun adminOrderStatusTransitionGuard_allowsValidForwardSteps_andBlocksCancelledOrTerminalOverwrite() {
+        // Hợp lệ tiến bước xuôi
+        assertTrue(OrderFlowRules.canAdminUpdateOrderStatus("AWAITING_PAYMENT", "CONFIRMED"))
+        assertTrue(OrderFlowRules.canAdminUpdateOrderStatus("PENDING", "CONFIRMED"))
+        assertTrue(OrderFlowRules.canAdminUpdateOrderStatus("CONFIRMED", "PACKING"))
+        assertTrue(OrderFlowRules.canAdminUpdateOrderStatus("PACKING", "SHIPPING"))
+        assertTrue(OrderFlowRules.canAdminUpdateOrderStatus("SHIPPING", "DELIVERED"))
+        assertTrue(OrderFlowRules.canAdminUpdateOrderStatus("IN_DELIVERY", "DELIVERED"))
+        assertTrue(OrderFlowRules.canAdminUpdateOrderStatus("DELIVERED", "COMPLETED"))
+        assertTrue(OrderFlowRules.canAdminUpdateOrderStatus("PACKING", "PACKING"))
+
+        // Chặn tuyệt đối ghi đè đơn đã CANCELLED hoặc kết thúc (chống TOCTOU)
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("CANCELLED", "CONFIRMED"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("CANCELLED", "PACKING"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("CANCELLED", "DELIVERED"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("RETURNED", "DELIVERED"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("EXCHANGED", "DELIVERED"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("INSPECTION_FAILED", "DELIVERED"))
+
+        // Chặn ghi đè đơn đang trong luồng đổi/trả & chặn đi lùi
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("RETURN_REQUESTED", "CONFIRMED"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("EXCHANGE_SHIPPING", "DELIVERED"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("REFUND_SENT", "CONFIRMED"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("SHIPPING", "PACKING"))
+        assertFalse(OrderFlowRules.canAdminUpdateOrderStatus("DELIVERED", "CONFIRMED"))
+    }
+
+    @Test
+    fun adminConfirmQrPaymentGuard_enforcesSourceStatus_idempotency_andQrExpiry() {
+        val now = 1_700_000_000L
+
+        // Hợp lệ khi AWAITING_PAYMENT & chưa hết hạn
+        assertEquals(
+            OrderFlowRules.QrConfirmGuardResult.Allow,
+            OrderFlowRules.canAdminConfirmQrPayment(
+                currentOrderStatus = "AWAITING_PAYMENT",
+                currentPaymentStatus = "PENDING",
+                paymentDocStatus = "PENDING",
+                expiresAtSeconds = now + 120L,
+                nowSeconds = now
+            )
+        )
+        // Đúng biên expiresAt vẫn hợp lệ
+        assertEquals(
+            OrderFlowRules.QrConfirmGuardResult.Allow,
+            OrderFlowRules.canAdminConfirmQrPayment(
+                currentOrderStatus = "AWAITING_PAYMENT",
+                currentPaymentStatus = "PENDING",
+                paymentDocStatus = "PENDING",
+                expiresAtSeconds = now,
+                nowSeconds = now
+            )
+        )
+
+        // Quá hạn 1 giây hoặc paymentDocStatus == EXPIRED -> Từ chối
+        val expiredByTime = OrderFlowRules.canAdminConfirmQrPayment(
+            currentOrderStatus = "AWAITING_PAYMENT",
+            currentPaymentStatus = "PENDING",
+            paymentDocStatus = "PENDING",
+            expiresAtSeconds = now - 1L,
+            nowSeconds = now
+        )
+        assertTrue(expiredByTime is OrderFlowRules.QrConfirmGuardResult.Rejected)
+
+        val expiredByStatus = OrderFlowRules.canAdminConfirmQrPayment(
+            currentOrderStatus = "AWAITING_PAYMENT",
+            currentPaymentStatus = "PENDING",
+            paymentDocStatus = "EXPIRED",
+            expiresAtSeconds = now + 100L,
+            nowSeconds = now
+        )
+        assertTrue(expiredByStatus is OrderFlowRules.QrConfirmGuardResult.Rejected)
+
+        // Đã CANCELLED -> Từ chối
+        val cancelled = OrderFlowRules.canAdminConfirmQrPayment(
+            currentOrderStatus = "CANCELLED",
+            currentPaymentStatus = "FAILED",
+            paymentDocStatus = "EXPIRED",
+            expiresAtSeconds = now + 100L,
+            nowSeconds = now
+        )
+        assertTrue(cancelled is OrderFlowRules.QrConfirmGuardResult.Rejected)
+
+        // Đã xác nhận / đã tiến sang PACKING, SHIPPING, DELIVERED -> AlreadyConfirmed (idempotent, không ghi đè ngược)
+        listOf("CONFIRMED", "PACKING", "SHIPPING", "IN_DELIVERY", "DELIVERED", "COMPLETED").forEach { st ->
+            assertEquals(
+                "Status $st must return AlreadyConfirmed",
+                OrderFlowRules.QrConfirmGuardResult.AlreadyConfirmed,
+                OrderFlowRules.canAdminConfirmQrPayment(
+                    currentOrderStatus = st,
+                    currentPaymentStatus = "SUCCESS",
+                    paymentDocStatus = "SUCCESS",
+                    expiresAtSeconds = now - 999L,
+                    nowSeconds = now
+                )
+            )
+        }
+
+        // Đang hậu mãi đổi/trả -> Từ chối
+        assertTrue(
+            OrderFlowRules.canAdminConfirmQrPayment(
+                currentOrderStatus = "RETURN_REQUESTED",
+                currentPaymentStatus = "SUCCESS",
+                paymentDocStatus = "SUCCESS",
+                expiresAtSeconds = null,
+                nowSeconds = now
+            ) is OrderFlowRules.QrConfirmGuardResult.Rejected
+        )
+    }
 }

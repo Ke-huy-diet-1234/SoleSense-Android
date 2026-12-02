@@ -1,5 +1,6 @@
 package com.example.solesense.repository
 
+import com.example.solesense.model.catalog.Product
 import com.example.solesense.model.order.OrderItem
 import com.example.solesense.model.order.Voucher
 import com.example.solesense.model.order.VoucherUsage
@@ -13,13 +14,66 @@ import java.util.UUID
 sealed class VoucherValidationResult {
     data class Valid(
         val voucher: Voucher,
-        val discountAmount: Double
+        val discountAmount: Double,
+        val applicableSubtotal: Double = 0.0
     ) : VoucherValidationResult()
 
     data class Invalid(
         val reason: String,
         val missingAmount: Double = 0.0
     ) : VoucherValidationResult()
+}
+
+/**
+ * Pure Kotlin helper cho phép kiểm thử đơn vị (JVM Unit Test) phạm vi áp dụng Voucher
+ * (ALL / BRAND / CATEGORY / PRODUCT) và tổng tiền hợp lệ `applicableSubtotal`.
+ */
+object VoucherScopeRules {
+
+    fun isProductMatchingVoucherScope(
+        item: OrderItem,
+        voucher: Voucher,
+        productsById: Map<String, Product>
+    ): Boolean {
+        return when (voucher.scope.trim().uppercase()) {
+            "BRAND" -> {
+                val product = productsById[item.productId] ?: return false
+                val prodBrand = product.brandId.trim()
+                prodBrand.isNotBlank() && voucher.applicableBrandIds.any {
+                    it.trim().equals(prodBrand, ignoreCase = true)
+                }
+            }
+            "CATEGORY" -> {
+                val product = productsById[item.productId] ?: return false
+                val prodCat = product.categoryId.trim()
+                prodCat.isNotBlank() && voucher.applicableCategoryIds.any {
+                    it.trim().equals(prodCat, ignoreCase = true)
+                }
+            }
+            "PRODUCT" -> {
+                voucher.applicableProductIds.any { it.trim() == item.productId.trim() }
+            }
+            else -> true // "ALL"
+        }
+    }
+
+    fun getApplicableItems(
+        cartItems: List<OrderItem>,
+        voucher: Voucher,
+        productsById: Map<String, Product> = emptyMap()
+    ): List<OrderItem> {
+        if (voucher.scope.trim().uppercase() == "ALL") return cartItems
+        return cartItems.filter { isProductMatchingVoucherScope(it, voucher, productsById) }
+    }
+
+    fun calculateApplicableSubtotal(
+        cartItems: List<OrderItem>,
+        voucher: Voucher,
+        productsById: Map<String, Product> = emptyMap()
+    ): Double {
+        return getApplicableItems(cartItems, voucher, productsById)
+            .sumOf { it.unitPrice * it.quantity }
+    }
 }
 
 class VoucherRepository(
@@ -119,7 +173,9 @@ class VoucherRepository(
         voucherCodeOrVoucher: Any, // Có thể truyền String mã code hoặc Object Voucher
         cartItems: List<OrderItem>,
         userId: String?,
-        isNewCustomer: Boolean? = null
+        isNewCustomer: Boolean? = null,
+        productsById: Map<String, Product>? = null,
+        shippingFee: Double? = null
     ): VoucherValidationResult {
         val now = Timestamp.now()
 
@@ -174,31 +230,27 @@ class VoucherRepository(
         }
 
         // 8. Kiểm tra phạm vi áp dụng (Scope) & Tính tổng tiền của các sản phẩm thỏa mãn
-        val applicableItems = when (voucher.scope) {
-            "BRAND" -> {
-                // Đọc brandId của sản phẩm nếu cần hoặc đối chiếu
-                cartItems.filter { item ->
-                    voucher.applicableBrandIds.any { brandId ->
-                        item.productId.contains(brandId, ignoreCase = true) || item.skuSnapshot.contains(brandId, ignoreCase = true)
+        val normScope = voucher.scope.trim().uppercase()
+        val resolvedProductsMap: Map<String, Product> = if (normScope in setOf("BRAND", "CATEGORY")) {
+            val baseMap = productsById?.toMutableMap() ?: mutableMapOf()
+            val missingIds = cartItems.map { it.productId }.filter { it.isNotBlank() && !baseMap.containsKey(it) }.distinct()
+            for (pid in missingIds) {
+                try {
+                    val pDoc = db.collection("products").document(pid).get().await()
+                    val prod = pDoc.toObject(Product::class.java)?.copy(productId = pDoc.id)
+                    if (prod != null) {
+                        baseMap[pid] = prod
                     }
-                }
+                } catch (_: Exception) {}
             }
-            "CATEGORY" -> {
-                cartItems.filter { item ->
-                    voucher.applicableCategoryIds.any { catId ->
-                        item.productId.contains(catId, ignoreCase = true)
-                    }
-                }
-            }
-            "PRODUCT" -> {
-                cartItems.filter { item ->
-                    voucher.applicableProductIds.contains(item.productId)
-                }
-            }
-            else -> cartItems // "ALL"
+            baseMap
+        } else {
+            productsById ?: emptyMap()
         }
 
-        if (applicableItems.isEmpty() && voucher.scope != "ALL") {
+        val applicableItems = VoucherScopeRules.getApplicableItems(cartItems, voucher, resolvedProductsMap)
+
+        if (applicableItems.isEmpty() && normScope != "ALL") {
             return VoucherValidationResult.Invalid("Sản phẩm trong giỏ không thuộc phạm vi áp dụng")
         }
 
@@ -220,10 +272,11 @@ class VoucherRepository(
         }
 
         // TẤT CẢ 9 ĐIỀU KIỆN ĐÃ THỎA MÃN -> TÍNH MỨC GIẢM
-        val discountAmount = voucher.calculateDiscountAmount(applicableSubtotal)
+        val discountAmount = voucher.calculateDiscountAmount(applicableSubtotal, shippingFee)
         return VoucherValidationResult.Valid(
             voucher = voucher,
-            discountAmount = discountAmount
+            discountAmount = discountAmount,
+            applicableSubtotal = applicableSubtotal
         )
     }
 

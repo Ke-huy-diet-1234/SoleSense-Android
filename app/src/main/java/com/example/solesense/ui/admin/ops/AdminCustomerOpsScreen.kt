@@ -41,6 +41,7 @@ import com.example.solesense.model.user.toSafeUser
 import com.example.solesense.repository.NotificationRepository
 import com.example.solesense.repository.OrderFlowRules
 import com.example.solesense.repository.OrderRepository
+import com.example.solesense.repository.ReviewRepository
 import com.example.solesense.ui.components.DualModeImagePicker
 import com.example.solesense.ui.components.RefundQuickCopyChips
 import com.example.solesense.ui.components.ZoomableImageDialog
@@ -127,6 +128,7 @@ fun AdminCustomerOpsScreen(
     val db = remember { FirebaseFirestore.getInstance() }
     val orderRepository = remember { OrderRepository() }
     val notificationRepository = remember { NotificationRepository() }
+    val reviewRepository = remember { ReviewRepository() }
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
     val numFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
 
@@ -678,6 +680,7 @@ fun AdminCustomerOpsScreen(
                                                                     "updatedAt" to Timestamp.now()
                                                                 )
                                                             ).await()
+                                                            reviewRepository.recalculateProductRating(rev.productId)
                                                         }.onSuccess {
                                                             Toast.makeText(
                                                                 context,

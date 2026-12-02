@@ -123,17 +123,7 @@ class ReviewRepository {
 
             // 3. Cập nhật rating trung bình và reviewCount trên Product
             try {
-                val allReviews = getProductReviews(productId).getOrDefault(listOf(review))
-                if (allReviews.isNotEmpty()) {
-                    val avg = (allReviews.map { it.rating }.average() * 10.0).roundToInt() / 10.0
-                    db.collection("products").document(productId).update(
-                        mapOf(
-                            "rating" to avg,
-                            "reviewCount" to allReviews.size,
-                            "updatedAt" to now
-                        )
-                    ).await()
-                }
+                recalculateProductRating(productId)
             } catch (_: Exception) {}
 
             // 4. Nếu đánh giá tiêu cực (1-2 sao), cảnh báo ngay cho bộ phận CSKH & Admin
@@ -150,6 +140,33 @@ class ReviewRepository {
             }
 
             Result.success(review)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Tính lại điểm `rating` trung bình và `reviewCount` trên `products/{productId}`
+     * chỉ dựa trên các đánh giá đang hiển thị (`status == "APPROVED"`).
+     * Gọi cả khi khách gửi đánh giá mới lẫn khi Admin/Support ẩn hoặc hiện lại đánh giá.
+     */
+    suspend fun recalculateProductRating(productId: String): Result<Unit> {
+        if (productId.isBlank()) return Result.success(Unit)
+        return try {
+            val approvedReviews = getProductReviews(productId).getOrThrow()
+            val avg = if (approvedReviews.isNotEmpty()) {
+                (approvedReviews.map { it.rating }.average() * 10.0).roundToInt() / 10.0
+            } else {
+                0.0
+            }
+            db.collection("products").document(productId).update(
+                mapOf(
+                    "rating" to avg,
+                    "reviewCount" to approvedReviews.size,
+                    "updatedAt" to Timestamp.now()
+                )
+            ).await()
+            Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }

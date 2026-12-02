@@ -68,8 +68,12 @@ data class Voucher(
 
     /**
      * Tính toán số tiền được giảm thực tế dựa trên giá trị đơn hàng áp dụng
+     * và trần phí vận chuyển thực tế (đối với loại FREE_SHIPPING).
      */
-    fun calculateDiscountAmount(applicableSubtotal: Double): Double {
+    fun calculateDiscountAmount(
+        applicableSubtotal: Double,
+        shippingFee: Double? = null
+    ): Double {
         if (applicableSubtotal <= 0) return 0.0
         return when (discountType) {
             "PERCENT" -> {
@@ -81,10 +85,15 @@ data class Voucher(
                 }
             }
             "FREE_SHIPPING" -> {
-                discountValue.coerceAtLeast(0.0)
+                val raw = discountValue.coerceAtLeast(0.0)
+                if (shippingFee != null) {
+                    minOf(raw, shippingFee.coerceAtLeast(0.0))
+                } else {
+                    raw
+                }
             }
             else -> { // "FIXED"
-                minOf(discountValue, applicableSubtotal)
+                minOf(discountValue.coerceAtLeast(0.0), applicableSubtotal)
             }
         }
     }

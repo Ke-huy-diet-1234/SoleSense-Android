@@ -521,6 +521,72 @@ object OrderFlowRules {
         }
     }
 
+    sealed interface QrConfirmGuardResult {
+        data object Allow : QrConfirmGuardResult
+        data object AlreadyConfirmed : QrConfirmGuardResult
+        data class Rejected(val reason: String) : QrConfirmGuardResult
+    }
+
+    /**
+     * Pure JVM guard cho `adminConfirmQrPaymentAndOrder`:
+     * - Trả `AlreadyConfirmed` (idempotent) nếu đơn đã CONFIRMED/PACKING/SHIPPING/IN_DELIVERY/DELIVERED/COMPLETED và đã thanh toán.
+     * - Từ chối nếu đơn đã CANCELLED, hoặc đang ở trạng thái hậu mãi/khác AWAITING_PAYMENT/PENDING.
+     * - Từ chối nếu Payment đã EXPIRED hoặc quá thời gian `expiresAtSeconds`.
+     */
+    fun canAdminConfirmQrPayment(
+        currentOrderStatus: String,
+        currentPaymentStatus: String,
+        paymentDocStatus: String?,
+        expiresAtSeconds: Long?,
+        nowSeconds: Long
+    ): QrConfirmGuardResult {
+        val ordSt = currentOrderStatus.trim().uppercase()
+        val paySt = currentPaymentStatus.trim().uppercase()
+        val pDocSt = paymentDocStatus?.trim()?.uppercase().orEmpty()
+
+        if (ordSt == "CANCELLED") {
+            return QrConfirmGuardResult.Rejected("Đơn hàng này đã bị hủy và hoàn kho, không thể xác nhận thanh toán!")
+        }
+        val alreadyConfirmedStatuses = setOf(
+            "CONFIRMED", "PACKING", "SHIPPING", "IN_DELIVERY", "DELIVERED", "COMPLETED"
+        )
+        if (ordSt in alreadyConfirmedStatuses && (paySt in setOf("SUCCESS", "PAID") || pDocSt == "SUCCESS")) {
+            return QrConfirmGuardResult.AlreadyConfirmed
+        }
+        if (ordSt !in setOf("AWAITING_PAYMENT", "PENDING")) {
+            return QrConfirmGuardResult.Rejected("Đơn hàng hiện đang ở trạng thái $ordSt, không thể xác nhận thanh toán QR!")
+        }
+        if (pDocSt == "EXPIRED" || (expiresAtSeconds != null && nowSeconds > expiresAtSeconds)) {
+            return QrConfirmGuardResult.Rejected("Phiên thanh toán QR đã hết hạn 5 phút, không thể xác nhận!")
+        }
+        return QrConfirmGuardResult.Allow
+    }
+
+    /**
+     * Pure JVM guard cho `updateOrderStatus`:
+     * Ngăn ghi đè ngược đơn đã CANCELLED / RETURNED / EXCHANGED / INSPECTION_FAILED hoặc đang xử lý đổi trả,
+     * đồng thời chỉ cho phép tiến bước hợp lệ.
+     */
+    fun canAdminUpdateOrderStatus(currentStatus: String, newStatus: String): Boolean {
+        val cur = currentStatus.trim().uppercase()
+        val next = newStatus.trim().uppercase()
+        if (cur.isBlank() || next.isBlank()) return false
+        if (cur in setOf("CANCELLED", "RETURNED", "EXCHANGED", "INSPECTION_FAILED")) return false
+        if (cur in ACTIVE_RETURN_ORDER_STATUSES) return false
+        if (cur == next) return true
+
+        val allowedTransitions = mapOf(
+            "AWAITING_PAYMENT" to setOf("CONFIRMED"),
+            "PENDING" to setOf("CONFIRMED"),
+            "CONFIRMED" to setOf("PACKING"),
+            "PACKING" to setOf("SHIPPING", "IN_DELIVERY"),
+            "SHIPPING" to setOf("IN_DELIVERY", "DELIVERED", "COMPLETED"),
+            "IN_DELIVERY" to setOf("DELIVERED", "COMPLETED"),
+            "DELIVERED" to setOf("COMPLETED")
+        )
+        return next in (allowedTransitions[cur] ?: emptySet())
+    }
+
     fun formatDateDdMmYyyy(date: Date): String {
         val sdf = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("vi-VN"))
         return sdf.format(date)
@@ -957,9 +1023,6 @@ class OrderRepository {
                 orderDiscount = orderSnap.getDouble("discount") ?: 0.0
                 val currentPaymentStatus = (orderSnap.getString("paymentStatus") ?: "PENDING").uppercase()
                 val currentOrderStatus = (orderSnap.getString("orderStatus") ?: "PENDING").uppercase()
-                if (currentOrderStatus == "CANCELLED") {
-                    throw IllegalStateException("Đơn hàng này đã bị hủy và hoàn kho, không thể xác nhận thanh toán!")
-                }
                 val voucherId = orderSnap.getString("voucherId")
                 usedVoucherId = voucherId ?: ""
 
@@ -971,6 +1034,23 @@ class OrderRepository {
 
                 val paymentRef = paymentDoc?.reference
                 val pSnap = paymentRef?.let { transaction.get(it) }
+
+                when (val guard = OrderFlowRules.canAdminConfirmQrPayment(
+                    currentOrderStatus = currentOrderStatus,
+                    currentPaymentStatus = currentPaymentStatus,
+                    paymentDocStatus = pSnap?.getString("status"),
+                    expiresAtSeconds = pSnap?.getTimestamp("expiresAt")?.seconds,
+                    nowSeconds = now.seconds
+                )) {
+                    is OrderFlowRules.QrConfirmGuardResult.AlreadyConfirmed -> {
+                        usedVoucherId = ""
+                        return@runTransaction
+                    }
+                    is OrderFlowRules.QrConfirmGuardResult.Rejected -> {
+                        throw IllegalStateException(guard.reason)
+                    }
+                    OrderFlowRules.QrConfirmGuardResult.Allow -> Unit
+                }
 
                 if (paymentRef != null && pSnap != null && pSnap.exists()) {
                     transaction.update(
@@ -1291,6 +1371,16 @@ class OrderRepository {
                 val voucherId = orderSnap.getString("voucherId")
                 val voucherRef = if (!voucherId.isNullOrBlank()) db.collection("vouchers").document(voucherId) else null
                 val vSnap = voucherRef?.let { transaction.get(it) }
+                val orderOwnerId = orderSnap.getString("userId") ?: userId
+                val usageDocRef = if (vSnap != null && vSnap.exists() && orderOwnerId.isNotBlank() && !voucherId.isNullOrBlank()) {
+                    db.collection("users")
+                        .document(orderOwnerId)
+                        .collection("voucherUsages")
+                        .document("usage_${orderId}_${voucherId}")
+                } else {
+                    null
+                }
+                val usageSnap = usageDocRef?.let { transaction.get(it) }
 
                 val variantSnaps = effectiveItems.map { item ->
                     val ref = db.collection("products")
@@ -1391,12 +1481,7 @@ class OrderRepository {
                         val used = (vSnap.getLong("usedCount")?.toInt() ?: 1) - 1
                         transaction.update(voucherRef, "usedCount", used.coerceAtLeast(0))
                     }
-                    val orderOwnerId = orderSnap.getString("userId") ?: userId
-                    if (orderOwnerId.isNotBlank() && !voucherId.isNullOrBlank()) {
-                        val usageDocRef = db.collection("users")
-                            .document(orderOwnerId)
-                            .collection("voucherUsages")
-                            .document("usage_${orderId}_${voucherId}")
+                    if (usageDocRef != null && usageSnap != null && usageSnap.exists()) {
                         transaction.delete(usageDocRef)
                     }
                 }
@@ -1960,20 +2045,36 @@ class OrderRepository {
     }
 
     /**
-     * Cập nhật trạng thái đơn hàng (ví dụ: CONFIRMED -> PACKING -> SHIPPING -> DELIVERED / COMPLETED)
+     * Cập nhật trạng thái đơn hàng bên trong Firestore Transaction (chống TOCTOU khi khách hủy đồng thời với Admin duyệt)
      */
     suspend fun updateOrderStatus(orderId: String, newStatus: String): Result<Unit> {
         return try {
-            val now = Timestamp.now()
-            val updates = mutableMapOf<String, Any>(
-                "orderStatus" to newStatus,
-                "updatedAt" to now
-            )
-            if (newStatus.uppercase() in setOf("DELIVERED", "COMPLETED")) {
-                updates["paymentStatus"] = "SUCCESS"
-                updates["completedAt"] = now
-            }
-            db.collection("orders").document(orderId).update(updates).await()
+            val targetStatus = newStatus.trim().uppercase()
+            db.runTransaction { transaction ->
+                val now = Timestamp.now()
+                val orderRef = db.collection("orders").document(orderId)
+                val orderSnap = transaction.get(orderRef)
+                if (!orderSnap.exists()) {
+                    throw IllegalStateException("Không tìm thấy đơn hàng!")
+                }
+                val currentStatus = (orderSnap.getString("orderStatus") ?: "").trim().uppercase()
+                if (currentStatus == targetStatus) {
+                    return@runTransaction
+                }
+                if (!OrderFlowRules.canAdminUpdateOrderStatus(currentStatus, targetStatus)) {
+                    throw IllegalStateException("Không thể chuyển trạng thái đơn từ $currentStatus sang $targetStatus!")
+                }
+
+                val updates = mutableMapOf<String, Any>(
+                    "orderStatus" to targetStatus,
+                    "updatedAt" to now
+                )
+                if (targetStatus in setOf("DELIVERED", "COMPLETED")) {
+                    updates["paymentStatus"] = "SUCCESS"
+                    updates["completedAt"] = now
+                }
+                transaction.update(orderRef, updates)
+            }.await()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

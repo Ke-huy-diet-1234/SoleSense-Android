@@ -18,7 +18,7 @@ class CartRepository {
     fun getCurrentUserId(): String? = auth.currentUser?.uid ?: com.example.solesense.utils.UserSessionManager.getActiveUserId()
 
     suspend fun getCartItems(userId: String? = getCurrentUserId()): Result<List<CartItem>> {
-        val uid = userId ?: run {
+        val uid = userId?.takeIf { it.isNotBlank() } ?: run {
             _distinctCartItemCount.value = 0
             return Result.success(emptyList())
         }
@@ -62,7 +62,7 @@ class CartRepository {
         fallbackStock: Int,
         fallbackPrice: Double
     ): Pair<Int, Double> {
-        if (productId.isBlank() || variantId.isBlank()) return fallbackStock.coerceAtLeast(1) to fallbackPrice
+        if (productId.isBlank() || variantId.isBlank()) return 0 to fallbackPrice
         return try {
             val doc = db.collection("products")
                 .document(productId)
@@ -72,14 +72,14 @@ class CartRepository {
                 .await()
             if (doc.exists()) {
                 val variant = doc.toObject(Variant::class.java)
-                val stock = variant?.stock ?: fallbackStock.coerceAtLeast(1)
+                val stock = (variant?.stock ?: 0).coerceAtLeast(0)
                 val price = variant?.price?.takeIf { it > 0.0 } ?: fallbackPrice
                 stock to price
             } else {
-                fallbackStock.coerceAtLeast(1) to fallbackPrice
+                0 to fallbackPrice
             }
         } catch (_: Exception) {
-            fallbackStock.coerceAtLeast(1) to fallbackPrice
+            fallbackStock.coerceAtLeast(0) to fallbackPrice
         }
     }
 
@@ -92,7 +92,8 @@ class CartRepository {
         cartItem: CartItem,
         userId: String? = getCurrentUserId()
     ): Result<List<CartItem>> {
-        val uid = userId ?: return Result.failure(IllegalStateException("Vui lòng đăng nhập để thêm vào giỏ hàng"))
+        val uid = userId?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Vui lòng đăng nhập để thêm vào giỏ hàng"))
         return try {
             val cartDocRef = db.collection("carts").document(uid)
             val itemId = cartItem.itemId.ifBlank { cartItem.variantId }
@@ -137,10 +138,14 @@ class CartRepository {
         maxStock: Int = 99,
         userId: String? = getCurrentUserId()
     ): Result<List<CartItem>> {
-        val uid = userId ?: return Result.failure(IllegalStateException("Chưa đăng nhập"))
+        val uid = userId?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Chưa đăng nhập"))
+        if (maxStock <= 0 && newQuantity > 0) {
+            return Result.failure(IllegalStateException("Sản phẩm này hiện đã hết hàng!"))
+        }
         return try {
             val itemRef = db.collection("carts").document(uid).collection("items").document(itemId)
-            val clampedQty = newQuantity.coerceAtMost(maxStock.coerceAtLeast(1))
+            val clampedQty = newQuantity.coerceAtMost(maxStock.coerceAtLeast(0))
             if (clampedQty <= 0) {
                 itemRef.delete().await()
             } else {
@@ -157,7 +162,8 @@ class CartRepository {
         itemId: String,
         userId: String? = getCurrentUserId()
     ): Result<List<CartItem>> {
-        val uid = userId ?: return Result.failure(IllegalStateException("Chưa đăng nhập"))
+        val uid = userId?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Chưa đăng nhập"))
         return try {
             db.collection("carts").document(uid).collection("items").document(itemId).delete().await()
             getCartItems(uid)
@@ -170,7 +176,8 @@ class CartRepository {
         itemIds: Collection<String>,
         userId: String? = getCurrentUserId()
     ): Result<List<CartItem>> {
-        val uid = userId ?: return Result.failure(IllegalStateException("Chưa đăng nhập"))
+        val uid = userId?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Chưa đăng nhập"))
         return try {
             val itemsRef = db.collection("carts").document(uid).collection("items")
             val batch = db.batch()
@@ -187,7 +194,7 @@ class CartRepository {
     }
 
     suspend fun clearCart(userId: String? = getCurrentUserId()) {
-        val uid = userId ?: return
+        val uid = userId?.takeIf { it.isNotBlank() } ?: return
         try {
             val itemsRef = db.collection("carts").document(uid).collection("items")
             val snap = itemsRef.get().await()

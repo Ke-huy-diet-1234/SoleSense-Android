@@ -12,6 +12,7 @@ import com.example.solesense.utils.AssetConfig
 import com.example.solesense.utils.DatabaseSeeder
 import com.example.solesense.utils.NetworkConnectivityObserver
 import com.example.solesense.utils.PromoBannerItem
+import com.example.solesense.utils.UserSessionManager
 import com.example.solesense.utils.toProductModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,9 +62,11 @@ class HomeViewModel @JvmOverloads constructor(
                 _uiState.value = HomeUiState.Loading
             }
 
-            try {
-                DatabaseSeeder().ensureRichCatalogSeeded()
-            } catch (_: Exception) {}
+            if (UserSessionManager.currentUser.value?.role.equals("ADMIN", ignoreCase = true)) {
+                try {
+                    DatabaseSeeder().ensureRichCatalogSeeded()
+                } catch (_: Exception) {}
+            }
 
             val productsDeferred = async { repository.getProducts(isForceRefresh = isForceRefresh) }
             val brandsDeferred = async { brandRepository.getActiveBrands() }

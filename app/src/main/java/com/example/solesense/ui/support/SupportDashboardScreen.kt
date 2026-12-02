@@ -66,9 +66,12 @@ fun SupportDashboardScreen(
     var selectedTicketTab by remember { mutableStateOf("WAITING") } // WAITING, ASSIGNED, RESOLVED
 
     // Lắng nghe danh sách ticket đang phụ trách (ASSIGNED), đang chờ (WAITING) và đã hoàn tất (RESOLVED) realtime từ Firestore
-    val assignedRequests by chatRepository.getAssignedSupportRequestsFlow(user.userId).collectAsState(initial = emptyList())
-    val waitingRequests by chatRepository.getWaitingSupportRequestsFlow().collectAsState(initial = emptyList())
-    val resolvedRequests by chatRepository.getResolvedSupportRequestsFlow().collectAsState(initial = emptyList())
+    val assignedRequestsFlow = remember(user.userId) { chatRepository.getAssignedSupportRequestsFlow(user.userId) }
+    val waitingRequestsFlow = remember(user.userId) { chatRepository.getWaitingSupportRequestsFlow() }
+    val resolvedRequestsFlow = remember(user.userId) { chatRepository.getResolvedSupportRequestsFlow() }
+    val assignedRequests by assignedRequestsFlow.collectAsState(initial = emptyList())
+    val waitingRequests by waitingRequestsFlow.collectAsState(initial = emptyList())
+    val resolvedRequests by resolvedRequestsFlow.collectAsState(initial = emptyList())
 
     // Trạng thái hội thoại mà nhân viên đang mở để chat trực tiếp
     var activeChatId by remember { mutableStateOf<String?>(null) }
@@ -717,7 +720,8 @@ private fun StaffLiveChatBottomSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val messages by chatRepository.getMessagesFlow(chatId).collectAsState(initial = emptyList())
+    val messagesFlow = remember(chatId) { chatRepository.getMessagesFlow(chatId) }
+    val messages by messagesFlow.collectAsState(initial = emptyList())
     val listState = rememberLazyListState()
     var inputStaffText by remember { mutableStateOf("") }
     var activeHelperPanel by remember { mutableStateOf<String?>(null) } // "ORDERS", "STOCK"

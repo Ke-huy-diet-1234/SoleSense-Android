@@ -20,6 +20,7 @@ class SearchHistoryDatabase private constructor(context: Context) :
         private const val TABLE_NAME = "search_history"
         private const val COL_KEYWORD = "keyword"
         private const val COL_TIMESTAMP = "searched_at"
+        private const val MAX_HISTORY_COUNT = 15
 
         @Volatile
         private var instance: SearchHistoryDatabase? = null
@@ -70,6 +71,7 @@ class SearchHistoryDatabase private constructor(context: Context) :
         onCreate(db)
     }
 
+    @Synchronized
     fun addSearchKeyword(rawKeyword: String) {
         val keyword = rawKeyword.trim()
         if (keyword.isBlank()) return
@@ -80,10 +82,22 @@ class SearchHistoryDatabase private constructor(context: Context) :
                 put(COL_TIMESTAMP, System.currentTimeMillis())
             }
             db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            // Cắt tỉa vật lý giữ tối đa 15 dòng mới nhất trong bảng SQLite
+            db.execSQL(
+                """
+                DELETE FROM $TABLE_NAME
+                WHERE $COL_KEYWORD NOT IN (
+                    SELECT $COL_KEYWORD FROM $TABLE_NAME
+                    ORDER BY $COL_TIMESTAMP DESC
+                    LIMIT $MAX_HISTORY_COUNT
+                )
+                """.trimIndent()
+            )
             refreshState()
         } catch (_: Exception) {}
     }
 
+    @Synchronized
     fun deleteSearchKeyword(keyword: String) {
         try {
             val db = writableDatabase
@@ -92,6 +106,7 @@ class SearchHistoryDatabase private constructor(context: Context) :
         } catch (_: Exception) {}
     }
 
+    @Synchronized
     fun clearAllHistory() {
         try {
             val db = writableDatabase
@@ -100,6 +115,7 @@ class SearchHistoryDatabase private constructor(context: Context) :
         } catch (_: Exception) {}
     }
 
+    @Synchronized
     fun refreshState() {
         try {
             val db = readableDatabase
@@ -112,7 +128,7 @@ class SearchHistoryDatabase private constructor(context: Context) :
                 null,
                 null,
                 "$COL_TIMESTAMP DESC",
-                "15"
+                MAX_HISTORY_COUNT.toString()
             )
             cursor.use { c ->
                 val idx = c.getColumnIndex(COL_KEYWORD)

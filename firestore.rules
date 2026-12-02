@@ -6,26 +6,42 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
     function getUserData() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return get(userDocPath()).data;
     }
 
     function isAdmin() {
-      return isSignedIn() && getUserData().role == "ADMIN";
+      return hasUserDoc()
+        && getUserData() != null
+        && getUserData().role == "ADMIN"
+        && getUserData().get("status", "ACTIVE") != "BLOCKED";
     }
 
     function isSupportOrAdmin() {
-      return isSignedIn() && (getUserData().role == "SUPPORT" || getUserData().role == "ADMIN");
+      return hasUserDoc()
+        && getUserData() != null
+        && (getUserData().role == "SUPPORT" || getUserData().role == "ADMIN")
+        && getUserData().get("status", "ACTIVE") != "BLOCKED";
     }
 
     function isNotBlocked() {
-      return isSignedIn() && getUserData().status != "BLOCKED";
+      return isSignedIn()
+        && (!exists(userDocPath()) || (getUserData() != null && getUserData().get("status", "ACTIVE") != "BLOCKED"));
     }
 
     function isSupportOrderReturnUpdate() {
-      return isSignedIn()
+      return hasUserDoc()
+        && getUserData() != null
         && getUserData().role == "SUPPORT"
-        && getUserData().status != "BLOCKED"
+        && getUserData().get("status", "ACTIVE") != "BLOCKED"
         && (
           // 1. Nhắc khách bổ sung STK (áp dụng được cho cả đơn hủy QR lẫn đơn trả hàng)
           request.resource.data.diff(resource.data).affectedKeys()
@@ -77,39 +93,187 @@ service cloud.firestore {
     function isCustomerValidOrderUpdate() {
       return isNotBlocked()
         && resource.data.userId == request.auth.uid
-        // Khách hàng tuyệt đối không được tự ghi hoặc sửa chứng từ chuyển khoản của Admin
-        && !request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny(["refundProofUrl", "refundTransactionRef", "refundSentAt", "refundedToBankSnapshot"])
-        // Khách hàng không bao giờ được tự nhảy sang REFUND_SENT
-        && !(request.resource.data.paymentStatus == "REFUND_SENT" && resource.data.paymentStatus != "REFUND_SENT")
-        && !(request.resource.data.orderStatus == "REFUND_SENT" && resource.data.orderStatus != "REFUND_SENT")
-        // Khách hàng chỉ được xác nhận sang REFUNDED / RETURNED khi cửa hàng ĐÃ gửi hoàn tiền (REFUND_SENT / REFUND_DISPUTED)
-        && !(
-          request.resource.data.paymentStatus == "REFUNDED"
-          && !(resource.data.paymentStatus in ["REFUND_SENT", "REFUND_DISPUTED", "REFUNDED"])
-        )
-        && !(
-          request.resource.data.orderStatus == "RETURNED"
-          && !(resource.data.orderStatus in ["REFUND_SENT", "REFUND_DISPUTED", "RETURNED"])
-        )
-        // Khi bankInfoLocked == true, khách hàng không được tự ý sửa STK hoặc tự mở khóa
-        && !(
-          resource.data.get("bankInfoLocked", false) == true
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasAny(["refundBankName", "refundAccountNumber", "refundAccountHolder"])
-        )
-        && !(
-          resource.data.get("bankInfoLocked", false) == true
-          && request.resource.data.get("bankInfoLocked", false) == false
+        && (
+          // 1. Xác nhận thanh toán VietQR (chế độ demo client)
+          (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["paymentStatus", "orderStatus", "updatedAt"])
+            && resource.data.paymentMethod == "QR_CODE"
+            && resource.data.paymentStatus == "PENDING"
+            && resource.data.orderStatus in ["AWAITING_PAYMENT", "PENDING"]
+            && request.resource.data.paymentStatus == "SUCCESS"
+            && request.resource.data.orderStatus == "CONFIRMED"
+          )
+          // 2. Tự động hủy do quá hạn giữ chỗ VietQR 5 phút
+          || (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["paymentStatus", "orderStatus", "cancelReason", "completedAt", "updatedAt"])
+            && resource.data.paymentMethod == "QR_CODE"
+            && resource.data.paymentStatus == "PENDING"
+            && resource.data.orderStatus == "AWAITING_PAYMENT"
+            && request.resource.data.paymentStatus == "FAILED"
+            && request.resource.data.orderStatus == "CANCELLED"
+          )
+          // 3. Khách hàng chủ động hủy đơn trước khi đóng gói/giao hàng
+          || (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                "orderStatus",
+                "paymentStatus",
+                "cancelReason",
+                "refundAmount",
+                "completedAt",
+                "updatedAt",
+                "refundBankName",
+                "refundAccountNumber",
+                "refundAccountHolder",
+                "bankInfoLocked",
+                "bankErrorNote"
+              ])
+            && resource.data.orderStatus in ["PENDING", "AWAITING_PAYMENT", "CONFIRMED"]
+            && request.resource.data.orderStatus == "CANCELLED"
+            && (
+              (
+                request.resource.data.paymentStatus == "CANCELLED"
+                && request.resource.data.refundAmount == 0
+              )
+              || (
+                resource.data.paymentStatus in ["SUCCESS", "PAID"]
+                && request.resource.data.paymentStatus in ["AWAITING_BANK_INFO", "READY_FOR_REFUND"]
+                && request.resource.data.refundAmount == resource.data.totalAmount
+                && request.resource.data.get("bankInfoLocked", false) == false
+              )
+            )
+          )
+          // 4. Khách hàng cung cấp / sửa STK nhận hoàn tiền khi chưa khóa bankInfoLocked
+          || (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                "refundBankName",
+                "refundAccountNumber",
+                "refundAccountHolder",
+                "bankErrorNote",
+                "paymentStatus",
+                "returnStatus",
+                "updatedAt"
+              ])
+            && resource.data.get("bankInfoLocked", false) != true
+            && !(resource.data.paymentStatus in ["REFUND_SENT", "REFUNDED"])
+            && (
+              request.resource.data.paymentStatus == resource.data.paymentStatus
+              || (
+                resource.data.orderStatus == "CANCELLED"
+                && resource.data.paymentStatus in ["AWAITING_BANK_INFO", "REFUND_PENDING"]
+                && request.resource.data.paymentStatus == "READY_FOR_REFUND"
+              )
+            )
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(["returnStatus"])
+              || request.resource.data.returnStatus == "READY_FOR_REFUND"
+            )
+          )
+          // 5. Khách hàng gửi yêu cầu Đổi / Trả hàng từ đơn đã giao
+          || (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                "orderStatus",
+                "activeReturnId",
+                "returnStatus",
+                "updatedAt",
+                "refundAmount",
+                "bankInfoLocked",
+                "bankErrorNote",
+                "refundBankName",
+                "refundAccountNumber",
+                "refundAccountHolder"
+              ])
+            && resource.data.orderStatus in ["DELIVERED", "COMPLETED"]
+            && request.resource.data.orderStatus in ["RETURN_REQUESTED", "EXCHANGE_REQUESTED"]
+            && request.resource.data.returnStatus == "PENDING"
+            && request.resource.data.get("bankInfoLocked", false) == false
+            && request.resource.data.get("refundAmount", 0) >= 0
+            && request.resource.data.get("refundAmount", 0) <= resource.data.totalAmount
+          )
+          // 6. Khách hàng xác nhận đã nhận sản phẩm đổi mới
+          || (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["orderStatus", "returnStatus", "completedAt", "updatedAt"])
+            && resource.data.orderStatus in ["EXCHANGE_SHIPPING", "EXCHANGE_DISPUTED"]
+            && request.resource.data.orderStatus == "EXCHANGED"
+            && request.resource.data.returnStatus == "COMPLETED"
+          )
+          // 7. Khách hàng báo khúc mắc / khiếu nại sản phẩm đổi mới
+          || (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["orderStatus", "returnStatus", "updatedAt"])
+            && resource.data.orderStatus in ["EXCHANGE_SHIPPING", "EXCHANGE_DISPUTED"]
+            && request.resource.data.orderStatus == "EXCHANGE_DISPUTED"
+            && request.resource.data.returnStatus == "EXCHANGE_DISPUTED"
+          )
+          // 8. Khách hàng xác nhận đã nhận đủ tiền hoàn (REFUND_SENT / REFUND_DISPUTED -> REFUNDED)
+          || (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                "orderStatus",
+                "paymentStatus",
+                "returnStatus",
+                "refundConfirmSource",
+                "refundAutoConfirmAt",
+                "refundedAt",
+                "completedAt",
+                "updatedAt"
+              ])
+            && resource.data.paymentStatus in ["REFUND_SENT", "REFUND_DISPUTED"]
+            && request.resource.data.paymentStatus == "REFUNDED"
+            && (
+              (resource.data.orderStatus == "CANCELLED" && request.resource.data.orderStatus == "CANCELLED")
+              || (
+                resource.data.orderStatus in ["REFUND_SENT", "REFUND_DISPUTED"]
+                && request.resource.data.orderStatus == "RETURNED"
+                && request.resource.data.returnStatus == "COMPLETED"
+              )
+            )
+          )
+          // 9. Khách hàng báo chưa nhận được tiền / khiếu nại hoàn tiền
+          || (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                "orderStatus",
+                "paymentStatus",
+                "returnStatus",
+                "refundAutoConfirmAt",
+                "refundDisputeReason",
+                "refundDisputeNote",
+                "refundDisputedAt",
+                "updatedAt"
+              ])
+            && resource.data.paymentStatus in ["REFUND_SENT", "REFUND_DISPUTED"]
+            && request.resource.data.paymentStatus == "REFUND_DISPUTED"
+            && (
+              request.resource.data.orderStatus == resource.data.orderStatus
+              || (
+                resource.data.orderStatus in ["REFUND_SENT", "REFUND_DISPUTED"]
+                && request.resource.data.orderStatus == "REFUND_DISPUTED"
+                && request.resource.data.returnStatus == "REFUND_DISPUTED"
+              )
+            )
+          )
         );
     }
 
-    // 1. Users & Subcollections (Addresses, VoucherUsages)
+    // 0. System Config (Catalog Seed Version)
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 1. Users & Subcollections (Addresses, Favorites, VoucherUsages)
     // SUPPORT tuyệt đối KHÔNG có quyền đọc danh sách user hay chỉnh sửa role/status tài khoản
     match /users/{userId} {
       allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow create: if isSignedIn() && request.auth.uid == userId
-                    && (!("role" in request.resource.data) || request.resource.data.role == "CUSTOMER");
+                    && (!("role" in request.resource.data) || request.resource.data.role == "CUSTOMER")
+                    && (!("status" in request.resource.data) || request.resource.data.status == "ACTIVE");
       // Chỉ ADMIN mới được đổi role/status của người dùng khác (không tự khóa/tự hạ quyền chính mình);
       // người dùng chỉ được sửa thông tin cá nhân ngoài role & status.
       allow update: if (
@@ -123,16 +287,30 @@ service cloud.firestore {
       );
 
       match /addresses/{addressId} {
-        allow read, write: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow read, write: if isAdmin() || (isNotBlocked() && request.auth.uid == userId);
       }
 
       match /favorites/{productId} {
-        allow read, write: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow read, write: if isAdmin() || (isNotBlocked() && request.auth.uid == userId);
       }
 
       match /voucherUsages/{usageId} {
         allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
-        allow create, update, delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isAdmin() || (isNotBlocked() && request.auth.uid == userId);
+        allow delete: if isAdmin() || (
+          isNotBlocked()
+          && request.auth.uid == userId
+          && (
+            resource == null
+            || (
+              resource.data.orderId is string
+              && (
+                get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.orderStatus == "CANCELLED"
+                || getAfter(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.orderStatus == "CANCELLED"
+              )
+            )
+          )
+        );
       }
     }
 
@@ -140,13 +318,32 @@ service cloud.firestore {
     match /products/{productId} {
       allow read: if true;
       allow create, delete: if isAdmin();
-      // Cho phép Admin cập nhật toàn bộ hoặc Transaction đặt hàng cập nhật tồn kho & điểm đánh giá
-      allow update: if isAdmin() || isNotBlocked();
+      // Cho phép Admin cập nhật toàn bộ hoặc Transaction hợp lệ cập nhật tồn kho & điểm đánh giá
+      allow update: if isAdmin() || (
+        isNotBlocked()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(["totalStockQuantity", "totalSoldCount", "status", "rating", "reviewCount", "updatedAt"])
+        && request.resource.data.get("totalStockQuantity", 0) >= 0
+        && request.resource.data.get("totalSoldCount", 0) >= 0
+        && request.resource.data.get("rating", 0) >= 0
+        && request.resource.data.get("rating", 0) <= 5
+        && request.resource.data.get("reviewCount", 0) >= 0
+        && request.resource.data.get("status", "ACTIVE") in ["ACTIVE", "OUT_OF_STOCK", "DISABLED"]
+        && (resource.data.get("status", "ACTIVE") != "DISABLED" || request.resource.data.status == "DISABLED")
+      );
 
       match /variants/{variantId} {
         allow read: if true;
         allow create, delete: if isAdmin();
-        allow update: if isAdmin() || isNotBlocked();
+        allow update: if isAdmin() || (
+          isNotBlocked()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(["stock", "soldCount", "status", "updatedAt"])
+          && request.resource.data.get("stock", 0) >= 0
+          && request.resource.data.get("soldCount", 0) >= 0
+          && request.resource.data.get("status", "ACTIVE") in ["ACTIVE", "OUT_OF_STOCK", "DISABLED"]
+          && (resource.data.get("status", "ACTIVE") != "DISABLED" || request.resource.data.status == "DISABLED")
+        );
       }
     }
 
@@ -160,25 +357,26 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // 3. Carts & Favorites (Cá nhân hóa theo UID)
+    // 3. Carts (Cá nhân hóa theo UID; Favorites dùng users/{userId}/favorites/{productId})
     match /carts/{userId} {
-      allow read, write: if isSignedIn() && request.auth.uid == userId;
+      allow read, write: if isNotBlocked() && request.auth.uid == userId;
       match /items/{itemId} {
-        allow read, write: if isSignedIn() && request.auth.uid == userId;
-      }
-    }
-
-    match /favorites/{userId} {
-      allow read, write: if isSignedIn() && request.auth.uid == userId;
-      match /items/{productId} {
-        allow read, write: if isSignedIn() && request.auth.uid == userId;
+        allow read, write: if isNotBlocked() && request.auth.uid == userId;
       }
     }
 
     // 4. Orders, Payments & Inventory Logs
     match /orders/{orderId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
-      allow create: if isNotBlocked() && request.resource.data.userId == request.auth.uid;
+      allow create: if isNotBlocked()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.paymentStatus == "PENDING"
+        && request.resource.data.orderStatus in ["PENDING", "AWAITING_PAYMENT"]
+        && request.resource.data.get("refundAmount", 0) == 0
+        && request.resource.data.get("subtotal", 0) >= 0
+        && request.resource.data.get("shippingFee", 0) >= 0
+        && request.resource.data.get("discount", 0) >= 0
+        && request.resource.data.get("totalAmount", 0) >= 0;
       // ADMIN toàn quyền cập nhật tài chính hoàn tiền;
       // SUPPORT chỉ cập nhật nghiệp vụ QC / Đổi hàng / Nhắc STK (không được động vào paymentStatus, refundProofUrl...);
       // CUSTOMER được hủy đơn hợp lệ, bổ sung STK khi chưa khóa, và xác nhận/khiếu nại khi ở REFUND_SENT / EXCHANGE_SHIPPING.
@@ -187,66 +385,136 @@ service cloud.firestore {
         || isCustomerValidOrderUpdate();
 
       match /items/{itemId} {
-        allow read: if isSignedIn();
-        allow create: if isNotBlocked();
+        allow read: if isSupportOrAdmin() || (
+          isSignedIn()
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+        );
+        allow create: if isAdmin() || (
+          isNotBlocked()
+          && (
+            (
+              exists(/databases/$(database)/documents/orders/$(orderId))
+              && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+            )
+            || getAfter(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+          )
+        );
         allow update: if isSupportOrAdmin()
           || (
             isNotBlocked()
             && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(["variantId", "size", "color"])
           );
       }
     }
 
     match /payments/{paymentId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
-      allow create: if isNotBlocked();
+      allow create: if isNotBlocked()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == "PENDING"
+        && request.resource.data.get("amount", 0) >= 0;
       // Chỉ ADMIN mới được phát hành lệnh REFUND_SENT và đính kèm chứng từ trên bản ghi Payment;
-      // Khách hàng chỉ được xác nhận REFUND_SENT / REFUND_DISPUTED -> REFUNDED hoặc báo REFUND_DISPUTED / cập nhật READY_FOR_REFUND.
+      // Khách hàng chỉ được cập nhật trạng thái hợp lệ (không được sửa amount, orderId, userId, provider, hay chứng từ).
       allow update: if isAdmin()
         || (
           isNotBlocked()
           && resource.data.userId == request.auth.uid
-          && !request.resource.data.diff(resource.data).affectedKeys()
-               .hasAny(["refundProofUrl", "refundTransactionRef", "refundSentAt", "refundedToBankSnapshot"])
-          && !(request.resource.data.status == "REFUND_SENT" && resource.data.status != "REFUND_SENT")
-          && !(
-            request.resource.data.status == "REFUNDED"
-            && !(resource.data.status in ["REFUND_SENT", "REFUND_DISPUTED", "REFUNDED"])
+          && (
+            (
+              request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(["status", "paidAt", "updatedAt"])
+              && resource.data.status == "PENDING"
+              && request.resource.data.status == "SUCCESS"
+            )
+            || (
+              request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(["status", "updatedAt"])
+              && (
+                (resource.data.status in ["PENDING", "EXPIRED"] && request.resource.data.status == "EXPIRED")
+                || (resource.data.status == "PENDING" && request.resource.data.status == "CANCELLED")
+                || (resource.data.status in ["SUCCESS", "PAID"] && request.resource.data.status in ["AWAITING_BANK_INFO", "READY_FOR_REFUND"])
+                || (resource.data.status in ["AWAITING_BANK_INFO", "REFUND_PENDING"] && request.resource.data.status == "READY_FOR_REFUND")
+                || (resource.data.status in ["REFUND_SENT", "REFUND_DISPUTED"] && request.resource.data.status == "REFUND_DISPUTED")
+              )
+            )
+            || (
+              request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(["status", "refundedAt", "updatedAt"])
+              && resource.data.status in ["REFUND_SENT", "REFUND_DISPUTED", "REFUNDED"]
+              && request.resource.data.status == "REFUNDED"
+            )
           )
         );
     }
 
     match /inventory_logs/{logId} {
       allow read: if isSupportOrAdmin();
-      allow create: if isSignedIn();
+      allow create: if isSupportOrAdmin() || (
+        isNotBlocked()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.type in ["SALE", "RETURN", "ORDER_CANCEL_RETURN"]
+      );
     }
 
     // 5. Vouchers
     match /vouchers/{voucherId} {
       allow read: if true;
       allow create, delete: if isAdmin();
-      allow update: if isAdmin() || isNotBlocked();
+      allow update: if isAdmin() || (
+        isNotBlocked()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["usedCount", "reservedCount"])
+        && request.resource.data.get("usedCount", 0) >= 0
+        && request.resource.data.get("reservedCount", 0) >= 0
+        && (
+          resource.data.get("usageLimit", 0) <= 0
+          || (request.resource.data.get("usedCount", 0) + request.resource.data.get("reservedCount", 0)) <= resource.data.get("usageLimit", 0)
+          || (request.resource.data.get("usedCount", 0) + request.resource.data.get("reservedCount", 0))
+             <= (resource.data.get("usedCount", 0) + resource.data.get("reservedCount", 0))
+        )
+      );
     }
 
     // 6. Reviews & Return Requests
     match /reviews/{reviewId} {
       allow read: if true;
-      allow create: if isNotBlocked() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSupportOrAdmin() || (isNotBlocked() && resource.data.userId == request.auth.uid);
+      allow create: if isNotBlocked()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.rating is number
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.status == "APPROVED";
+      allow update: if isSupportOrAdmin() || (
+        isNotBlocked()
+        && resource.data.userId == request.auth.uid
+        && !(resource.data.status in ["HIDDEN", "REJECTED"])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(["rating", "comment", "imageUrls", "updatedAt"])
+        && request.resource.data.rating is number
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+      );
     }
 
     match /returnRequests/{returnId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
-      allow create: if isNotBlocked() && request.resource.data.userId == request.auth.uid;
+      allow create: if isNotBlocked()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == "PENDING"
+        && request.resource.data.get("bankInfoLocked", false) == false
+        && request.resource.data.get("restockedToInventory", false) == false
+        && request.resource.data.type in ["RETURN", "EXCHANGE"];
       // ADMIN toàn quyền (kể cả chuyển khoản hoàn tiền REFUND_SENT / COMPLETED);
       // SUPPORT được duyệt/từ chối, kiểm định kho (QC), nhắc STK, xuất kho & hoàn tất ĐỔI HÀNG (EXCHANGE),
       // chuyển EXCHANGE hết hàng sang RETURN (APPROVED), nhưng TUYỆT ĐỐI KHÔNG được đụng chứng từ hoàn tiền hay chốt REFUND_SENT/COMPLETED cho RETURN;
       // CUSTOMER được cập nhật STK khi chưa khóa, xác nhận nhận tiền / khiếu nại ở REFUND_SENT, và xác nhận nhận hàng đổi / khiếu nại ở EXCHANGE_SHIPPING.
       allow update: if isAdmin()
         || (
-          isSignedIn()
+          hasUserDoc()
+          && getUserData() != null
           && getUserData().role == "SUPPORT"
-          && getUserData().status != "BLOCKED"
+          && getUserData().get("status", "ACTIVE") != "BLOCKED"
           && !request.resource.data.diff(resource.data).affectedKeys()
                .hasAny([
                  "refundTransactionRef",
@@ -323,8 +591,17 @@ service cloud.firestore {
 
     // 7. Notifications & Campaigns
     match /notifications/{notificationId} {
-      allow read, update: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
-      allow create: if isSignedIn();
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportOrAdmin());
+      allow create: if isSupportOrAdmin() || (
+        isNotBlocked()
+        && (request.resource.data.userId == request.auth.uid || request.resource.data.userId == "ADMIN")
+      );
+      allow update: if isSupportOrAdmin() || (
+        isNotBlocked()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(["isRead", "read", "readAt"])
+      );
     }
 
     match /notification_campaigns/{campaignId} {
@@ -334,14 +611,56 @@ service cloud.firestore {
 
     // 8. Chats & Support Requests
     match /chats/{chatId} {
-      allow read, write: if isSignedIn() && (chatId == ("chat_" + request.auth.uid) || isSupportOrAdmin());
+      allow read: if isSupportOrAdmin() || (isNotBlocked() && chatId == ("chat_" + request.auth.uid));
+      allow create: if isSupportOrAdmin() || (
+        isNotBlocked()
+        && chatId == ("chat_" + request.auth.uid)
+        && request.resource.data.userId == request.auth.uid
+      );
+      allow update: if isSupportOrAdmin() || (isNotBlocked() && chatId == ("chat_" + request.auth.uid));
+      allow delete: if isAdmin();
+
       match /messages/{messageId} {
-        allow read, write: if isSignedIn() && (chatId == ("chat_" + request.auth.uid) || isSupportOrAdmin());
+        allow read: if isSupportOrAdmin() || (isNotBlocked() && chatId == ("chat_" + request.auth.uid));
+        allow create: if isSupportOrAdmin() || (
+          isNotBlocked()
+          && chatId == ("chat_" + request.auth.uid)
+          && request.resource.data.senderType in ["USER", "AI", "SYSTEM"]
+        );
+        allow update: if isSupportOrAdmin() || (
+          isNotBlocked()
+          && chatId == ("chat_" + request.auth.uid)
+          && resource.data.senderType in ["USER", "AI", "SYSTEM"]
+          && request.resource.data.senderType == resource.data.senderType
+        );
+        allow delete: if isSupportOrAdmin();
       }
     }
 
     match /supportRequests/{requestId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSupportOrAdmin() || (isNotBlocked() && resource.data.userId == request.auth.uid);
+      allow create: if isSupportOrAdmin() || (
+        isNotBlocked()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == "WAITING"
+      );
+      allow update: if isSupportOrAdmin() || (
+        isNotBlocked()
+        && resource.data.userId == request.auth.uid
+        && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["previewMessage", "status", "closedAt", "resolvedAt", "topic", "priority"])
+            && request.resource.data.status in ["WAITING", "CANCELLED", "RESOLVED"]
+          )
+          || (
+            resource.data.status == "ASSIGNED"
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["priority", "topic", "previewMessage"])
+          )
+        )
+      );
+      allow delete: if isAdmin();
     }
   }
 }
