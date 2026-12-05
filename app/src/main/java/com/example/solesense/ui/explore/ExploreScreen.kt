@@ -149,7 +149,7 @@ fun ExploreScreen(
     var selectedCategoryId by remember { mutableStateOf("ALL") }
     var selectedSortBy by remember { mutableStateOf("DEFAULT") } // DEFAULT, POPULAR, NEWEST, PRICE_LOW, PRICE_HIGH, RATING_HIGH
     var minPriceFilter by remember { mutableFloatStateOf(0f) }
-    var maxPriceFilter by remember { mutableFloatStateOf(6000000f) }
+    var maxPriceFilter by remember { mutableFloatStateOf(7000000f) }
     var minRatingFilter by remember { mutableIntStateOf(0) } // 0 = Tất cả, 5, 4, 3, 2
     var onlyInStockFilter by remember { mutableStateOf(false) }
 
@@ -845,7 +845,7 @@ fun ExploreScreen(
                                     selectedCategoryId = "ALL"
                                     selectedSortBy = "DEFAULT"
                                     minPriceFilter = 0f
-                                    maxPriceFilter = 6000000f
+                                    maxPriceFilter = 7000000f
                                     minRatingFilter = 0
                                     onlyInStockFilter = false
                                 },
@@ -900,7 +900,7 @@ fun ExploreScreen(
                 selectedCategoryId = "ALL"
                 selectedSortBy = "DEFAULT"
                 minPriceFilter = 0f
-                maxPriceFilter = 6000000f
+                maxPriceFilter = 7000000f
                 minRatingFilter = 0
                 onlyInStockFilter = false
                 isFilterSheetOpen = false
@@ -1046,8 +1046,8 @@ private fun SortAndFilterBottomSheet(
             RangeSlider(
                 value = priceRange,
                 onValueChange = { priceRange = it },
-                valueRange = 0f..6000000f,
-                steps = 11,
+                valueRange = 0f..7000000f,
+                steps = 13,
                 colors = SliderDefaults.colors(
                     thumbColor = Color(0xFF111827),
                     activeTrackColor = Color(0xFF111827),

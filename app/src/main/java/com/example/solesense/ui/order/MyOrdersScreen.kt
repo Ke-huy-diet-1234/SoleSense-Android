@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +72,13 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.round
+
+/**
+ * Định dạng tiền tệ VNĐ dùng ký tự khoảng trắng không ngắt dòng (NBSP)
+ * để ký hiệu ₫ không bao giờ bị rớt lẻ sang dòng mới.
+ */
+private fun formatVndNoBreak(numFormat: NumberFormat, amount: Long): String =
+    "${numFormat.format(amount)}\u00A0₫"
 
 /**
  * Lọc bỏ hoàn toàn thuật ngữ kỹ thuật nội bộ trong thông báo lỗi hiển thị cho người dùng.
@@ -346,6 +354,11 @@ fun MyOrdersScreen(
         hasConsumedInitialTrack = true
         trackingOrderPair = null
         loadOrders()
+    }
+
+    BackHandler(enabled = trackingOrderPair == null && isSearchVisible) {
+        isSearchVisible = false
+        searchQuery = ""
     }
 
     if (trackingOrderPair != null) {
@@ -1302,63 +1315,63 @@ fun TrackOrderScreen(
         else -> 4
     }
 
-    val statusHeadline = when {
+    val (statusTitle, statusSubtitle) = when {
         statusUpper == "CANCELLED" && (payUpper == "AWAITING_BANK_INFO" || (payUpper == "REFUND_PENDING" && !hasOrderBank)) ->
-            "Đơn đã hủy • Chờ bổ sung STK hoàn tiền"
+            "Đơn hàng đã hủy" to "Chờ bổ sung STK nhận hoàn tiền"
         statusUpper == "CANCELLED" && (payUpper == "READY_FOR_REFUND" || (payUpper == "REFUND_PENDING" && hasOrderBank)) ->
-            "Đơn đã hủy • Chờ cửa hàng hoàn tiền"
+            "Đơn hàng đã hủy" to "Đang chờ cửa hàng hoàn tiền"
         statusUpper == "CANCELLED" && payUpper == "REFUND_SENT" ->
-            "Đơn đã hủy • Đã chuyển tiền hoàn, chờ bạn xác nhận"
+            "Đơn hàng đã hủy" to "Đã chuyển tiền hoàn, chờ bạn xác nhận"
         statusUpper == "CANCELLED" && payUpper == "REFUND_DISPUTED" ->
-            "Đơn đã hủy • Đang đối soát hoàn tiền"
+            "Đơn hàng đã hủy" to "Đang đối soát khoản hoàn tiền"
         statusUpper == "CANCELLED" && payUpper == "REFUNDED" ->
-            "Đơn đã hủy • Đã hoàn tiền"
+            "Đơn hàng đã hủy" to "Đã hoàn tiền thành công"
         isExchangeReq && (reqStatusUpper == "PENDING" || statusUpper == "EXCHANGE_REQUESTED") ->
-            "Chờ duyệt đổi hàng"
+            "Chờ duyệt đổi hàng" to null
         isExchangeReq && (reqStatusUpper == "APPROVED" || statusUpper == "EXCHANGE_APPROVED") ->
-            "Đã duyệt đổi hàng • Đang giữ chỗ sản phẩm mới"
+            "Đã duyệt đổi hàng" to "Đang giữ chỗ sản phẩm đổi mới"
         isExchangeReq && (reqStatusUpper in setOf("INSPECTED_PASSED", "ITEM_RECEIVED") || statusUpper == "EXCHANGE_PROCESSING") ->
-            "Kho đã kiểm định • Chờ xuất đôi mới"
+            "Kho đã kiểm định đạt" to "Đang chuẩn bị xuất đôi giày mới"
         isExchangeReq && (reqStatusUpper == "EXCHANGE_SHIPPING" || statusUpper == "EXCHANGE_SHIPPING") ->
-            "Đang giao sản phẩm đổi"
+            "Đang giao sản phẩm đổi" to null
         isExchangeReq && (reqStatusUpper == "EXCHANGE_DISPUTED" || statusUpper == "EXCHANGE_DISPUTED") ->
-            "Đang hỗ trợ khiếu nại đổi hàng"
+            "Khiếu nại đổi hàng" to "Chuyên viên CSKH đang hỗ trợ bạn"
         !isExchangeReq && returnRequest != null && (reqStatusUpper == "PENDING" || statusUpper == "RETURN_REQUESTED") ->
-            "Chờ duyệt trả hàng"
+            "Chờ duyệt trả hàng" to null
         !isExchangeReq && returnRequest != null && (reqStatusUpper == "APPROVED" || statusUpper == "RETURN_APPROVED") -> {
             if (!hasReturnBank) {
-                "Đã duyệt trả hàng • Cần nhập STK nhận hoàn tiền"
+                "Đã duyệt trả hàng" to "Cần bổ sung STK nhận hoàn tiền"
             } else {
-                "Đã duyệt trả hàng • Chờ thu hồi sản phẩm"
+                "Đã duyệt trả hàng" to "Đang chờ thu hồi sản phẩm về kho"
             }
         }
         !isExchangeReq && reqStatusUpper == "AWAITING_BANK_INFO" ->
-            "Đã kiểm định • Chờ nhập STK hoàn tiền"
+            "Kho đã kiểm định đạt" to "Chờ bạn nhập STK nhận hoàn tiền"
         !isExchangeReq && (reqStatusUpper == "READY_FOR_REFUND" || (reqStatusUpper in setOf("ITEM_RECEIVED", "INSPECTED_PASSED") && hasReturnBank)) ->
-            "Sẵn sàng hoàn tiền"
+            "Sẵn sàng hoàn tiền" to "Chờ cửa hàng chuyển khoản hoàn tiền"
         !isExchangeReq && (reqStatusUpper == "REFUND_SENT" || statusUpper == "REFUND_SENT") ->
-            "Đã chuyển tiền hoàn • Chờ bạn xác nhận"
+            "Đã chuyển tiền hoàn" to "Vui lòng kiểm tra và xác nhận"
         !isExchangeReq && (reqStatusUpper == "REFUND_DISPUTED" || statusUpper == "REFUND_DISPUTED") ->
-            "Đang đối soát hoàn tiền"
+            "Đang đối soát hoàn tiền" to "Chuyên viên CSKH đang kiểm tra giúp bạn"
         reqStatusUpper == "INSPECTION_FAILED" || statusUpper == "INSPECTION_FAILED" ->
-            "Không đạt kiểm định kho"
+            "Không đạt kiểm định kho" to null
         statusUpper == "EXCHANGED" || (isExchangeReq && reqStatusUpper == "COMPLETED") ->
-            "Đã đổi hàng thành công"
+            "Đã đổi hàng thành công" to null
         statusUpper == "RETURNED" || (!isExchangeReq && returnRequest != null && reqStatusUpper == "COMPLETED") ->
-            "Đã trả hàng & hoàn tiền thành công"
+            "Đã trả hàng & hoàn tiền" to "Quy trình hoàn tiền đã hoàn tất"
         statusUpper == "AWAITING_PAYMENT" ->
-            "Đơn hàng đang chờ thanh toán VietQR"
+            "Chờ thanh toán VietQR" to "Vui lòng hoàn tất chuyển khoản"
         statusUpper == "PENDING" ->
-            "Đơn hàng đang chờ cửa hàng xác nhận"
+            "Chờ cửa hàng xác nhận" to null
         statusUpper in setOf("CONFIRMED", "PACKING") ->
-            "Đã xác nhận & đang đóng gói tại kho"
+            "Đang đóng gói tại kho" to "Cửa hàng đã xác nhận đơn hàng"
         statusUpper in setOf("SHIPPING", "IN_DELIVERY") ->
-            "Đơn hàng đang trên đường giao đến bạn"
+            "Đơn hàng đang được giao" to "Sản phẩm đang trên đường đến bạn"
         statusUpper in setOf("DELIVERED", "COMPLETED") ->
-            "Đơn hàng đã giao thành công"
+            "Giao hàng thành công" to null
         statusUpper == "CANCELLED" ->
-            "Đơn hàng đã hủy"
-        else -> liveOrder.orderStatus
+            "Đơn hàng đã hủy" to null
+        else -> liveOrder.orderStatus to null
     }
 
     var showCancelDialog by remember { mutableStateOf(false) }
@@ -1637,11 +1650,13 @@ fun TrackOrderScreen(
                         text = "Đơn hàng #${liveOrder.orderCode}",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             color = Color(0xFF111827)
                         ),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -1651,9 +1666,9 @@ fun TrackOrderScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
+                .consumeWindowInsets(paddingValues)
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             // 1. Danh sách sản phẩm trong đơn hàng
@@ -1727,12 +1742,15 @@ fun TrackOrderScreen(
                                 )
                                 Spacer(modifier = Modifier.height(5.dp))
                                 Text(
-                                    text = "${numFormat.format((item.unitPrice * item.quantity).toLong())} ₫",
+                                    text = formatVndNoBreak(numFormat, (item.unitPrice * item.quantity).toLong()),
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 15.sp,
                                         color = Color(0xFF111827)
-                                    )
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1808,27 +1826,57 @@ fun TrackOrderScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            Text(
-                text = statusHeadline,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 14.5.sp,
-                    lineHeight = 20.sp,
-                    color = when {
-                        payUpper in setOf("AWAITING_BANK_INFO", "REFUND_PENDING") && statusUpper == "CANCELLED" ->
-                            Color(0xFFC2410C)
-                        payUpper == "REFUND_DISPUTED" || reqStatusUpper in setOf("REFUND_DISPUTED", "EXCHANGE_DISPUTED", "INSPECTION_FAILED") ->
-                            Color(0xFFC2410C)
-                        statusUpper == "CANCELLED" && payUpper !in setOf("REFUNDED", "REFUND_SENT", "READY_FOR_REFUND") ->
-                            Color(0xFFDC2626)
-                        else -> Color(0xFF111827)
-                    }
-                ),
-                textAlign = TextAlign.Center,
+            val statusTitleColor = when {
+                payUpper == "REFUND_DISPUTED" || reqStatusUpper in setOf("REFUND_DISPUTED", "EXCHANGE_DISPUTED", "INSPECTION_FAILED") ->
+                    Color(0xFFC2410C)
+                statusUpper == "CANCELLED" && payUpper != "REFUNDED" ->
+                    Color(0xFFDC2626)
+                else -> Color(0xFF111827)
+            }
+            val statusSubtitleColor = when {
+                payUpper == "REFUNDED" || statusUpper in setOf("RETURNED", "EXCHANGED") ||
+                    (reqStatusUpper == "COMPLETED" && returnRequest != null) ->
+                    Color(0xFF15803D)
+                payUpper == "REFUND_SENT" || reqStatusUpper == "REFUND_SENT" ->
+                    Color(0xFF166534)
+                statusUpper == "CANCELLED" || payUpper == "REFUND_DISPUTED" ||
+                    reqStatusUpper in setOf("REFUND_DISPUTED", "EXCHANGE_DISPUTED", "AWAITING_BANK_INFO") ->
+                    Color(0xFFC2410C)
+                else -> Color(0xFF4B5563)
+            }
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-            )
+                    .padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = statusTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.5.sp,
+                        lineHeight = 21.sp,
+                        lineBreak = LineBreak.Heading,
+                        color = statusTitleColor
+                    ),
+                    textAlign = TextAlign.Center
+                )
+                if (!statusSubtitle.isNullOrBlank()) {
+                    Text(
+                        text = statusSubtitle,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            lineBreak = LineBreak.Heading,
+                            color = statusSubtitleColor
+                        ),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
 
             // Hiển thị hạn hỗ trợ đổi/trả 7 ngày trên đơn DELIVERED / COMPLETED
             if (statusUpper in setOf("DELIVERED", "COMPLETED") &&
@@ -1919,14 +1967,14 @@ fun TrackOrderScreen(
                     "AWAITING_BANK_INFO", "READY_FOR_REFUND", "REFUND_PENDING" -> {
                         RefundBankManagementCard(
                             title = if (hasOrderBank && liveOrder.bankErrorNote.isNullOrBlank()) {
-                                "Chờ cửa hàng hoàn tiền: ${numFormat.format(orderRefundAmt)} ₫"
+                                "Chờ cửa hàng hoàn tiền: ${formatVndNoBreak(numFormat, orderRefundAmt)}"
                             } else {
-                                "Cần bổ sung STK hoàn tiền: ${numFormat.format(orderRefundAmt)} ₫"
+                                "Cần bổ sung STK hoàn tiền: ${formatVndNoBreak(numFormat, orderRefundAmt)}"
                             },
                             subtitle = if (hasOrderBank && liveOrder.bankErrorNote.isNullOrBlank()) {
                                 "Cửa hàng đã ghi nhận tài khoản ngân hàng của bạn và sẽ chuyển khoản hoàn trả kèm ảnh biên lai trong thời gian sớm nhất."
                             } else {
-                                "Vui lòng chọn ngân hàng và điền chính xác số tài khoản nhận tiền để cửa hàng hoàn trả ${numFormat.format(orderRefundAmt)} ₫."
+                                "Vui lòng chọn ngân hàng và điền chính xác số tài khoản nhận tiền để cửa hàng hoàn trả ${formatVndNoBreak(numFormat, orderRefundAmt)}."
                             },
                             initialBankName = liveOrder.refundBankName.orEmpty(),
                             initialAccountNumber = liveOrder.refundAccountNumber.orEmpty(),
@@ -2547,7 +2595,7 @@ fun TrackOrderScreen(
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Text(
-                                                    text = "Dự kiến hoàn tiền: ${numFormat.format(reqRefundAmt)} ₫. Ngay khi cửa hàng duyệt yêu cầu, bạn có thể cung cấp STK ngân hàng tại đây.",
+                                                    text = "Dự kiến hoàn tiền: ${formatVndNoBreak(numFormat, reqRefundAmt)}. Ngay khi cửa hàng duyệt yêu cầu, bạn có thể cung cấp STK ngân hàng tại đây.",
                                                     fontSize = 12.sp,
                                                     color = Color(0xFF92400E),
                                                     modifier = Modifier.padding(10.dp)
@@ -2558,13 +2606,13 @@ fun TrackOrderScreen(
                                         "APPROVED", "AWAITING_BANK_INFO", "READY_FOR_REFUND", "ITEM_RECEIVED", "INSPECTED_PASSED" -> {
                                             val bankCardTitle = when {
                                                 reqStatus == "APPROVED" && !hasReturnBank ->
-                                                    "Đã duyệt trả hàng • Cần nhập STK nhận ${numFormat.format(reqRefundAmt)} ₫"
+                                                    "Đã duyệt trả hàng • Cần nhập STK nhận ${formatVndNoBreak(numFormat, reqRefundAmt)}"
                                                 reqStatus == "APPROVED" && hasReturnBank ->
-                                                    "Đã duyệt trả hàng • Chờ thu hồi về kho (${numFormat.format(reqRefundAmt)} ₫)"
+                                                    "Đã duyệt trả hàng • Chờ thu hồi về kho (${formatVndNoBreak(numFormat, reqRefundAmt)})"
                                                 reqStatus == "AWAITING_BANK_INFO" || !hasReturnBank ->
-                                                    "Kho đã kiểm định đạt • Chờ nhập STK hoàn ${numFormat.format(reqRefundAmt)} ₫"
+                                                    "Kho đã kiểm định đạt • Chờ nhập STK hoàn ${formatVndNoBreak(numFormat, reqRefundAmt)}"
                                                 else ->
-                                                    "Sẵn sàng hoàn tiền: ${numFormat.format(reqRefundAmt)} ₫"
+                                                    "Sẵn sàng hoàn tiền: ${formatVndNoBreak(numFormat, reqRefundAmt)}"
                                             }
                                             val bankCardSubtitle = when {
                                                 reqStatus == "APPROVED" && !hasReturnBank ->
@@ -2779,20 +2827,34 @@ fun TrackOrderScreen(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Tạm tính tiền hàng", fontSize = 12.5.sp, color = Color(0xFF6B7280))
-                        Text("${numFormat.format(liveOrder.subtotal.toLong())} ₫", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = formatVndNoBreak(numFormat, liveOrder.subtotal.toLong()),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Phí vận chuyển", fontSize = 12.5.sp, color = Color(0xFF6B7280))
-                        Text("${numFormat.format(liveOrder.shippingFee.toLong())} ₫", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = formatVndNoBreak(numFormat, liveOrder.shippingFee.toLong()),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     if (liveOrder.discount > 0) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Giảm giá voucher", fontSize = 12.5.sp, color = Color(0xFF16A34A))
                             Text(
-                                "-${numFormat.format(liveOrder.discount.toLong())} ₫",
+                                "-${formatVndNoBreak(numFormat, liveOrder.discount.toLong())}",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF16A34A)
+                                color = Color(0xFF16A34A),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -2800,10 +2862,12 @@ fun TrackOrderScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Tổng thanh toán", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF111827))
                         Text(
-                            "${numFormat.format(liveOrder.totalAmount.toLong())} ₫",
+                            formatVndNoBreak(numFormat, liveOrder.totalAmount.toLong()),
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFFE53935)
+                            color = Color(0xFFE53935),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -3006,7 +3070,7 @@ fun TrackOrderScreen(
             },
             text = {
                 Text(
-                    text = "Bạn xác nhận đã kiểm tra tài khoản ngân hàng và nhận đủ số tiền hoàn ${numFormat.format(activeRefundAmt)} ₫ cho đơn hàng #${liveOrder.orderCode}?",
+                    text = "Bạn xác nhận đã kiểm tra tài khoản ngân hàng và nhận đủ số tiền hoàn ${formatVndNoBreak(numFormat, activeRefundAmt)} cho đơn hàng #${liveOrder.orderCode}?",
                     fontSize = 13.5.sp,
                     color = Color(0xFF374151)
                 )
@@ -3408,7 +3472,7 @@ fun TrackOrderScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Bạn đã thanh toán VietQR ${numFormat.format(liveOrder.totalAmount.toLong())} ₫. Sau khi hủy, đơn hàng sẽ chuyển sang mục Đang xử lý để cửa hàng hoàn trả đầy đủ tiền cho bạn.",
+                                text = "Bạn đã thanh toán VietQR ${formatVndNoBreak(numFormat, liveOrder.totalAmount.toLong())}. Sau khi hủy, đơn hàng sẽ chuyển sang mục Đang xử lý để cửa hàng hoàn trả đầy đủ tiền cho bạn.",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFC2410C),
@@ -3809,7 +3873,7 @@ private fun RefundSentTwoWayCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Cửa hàng đã chuyển tiền hoàn: ${numFormat.format(refundAmountLong)} ₫",
+                text = "Cửa hàng đã chuyển tiền hoàn: ${formatVndNoBreak(numFormat, refundAmountLong)}",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 14.sp,
                 color = Color(0xFF166534)
@@ -3912,7 +3976,7 @@ private fun RefundDisputedCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Đang đối soát khoản hoàn tiền (${numFormat.format(refundAmountLong)} ₫)",
+                text = "Đang đối soát khoản hoàn tiền (${formatVndNoBreak(numFormat, refundAmountLong)})",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 14.sp,
                 color = Color(0xFFC2410C)
@@ -4011,7 +4075,7 @@ private fun RefundCompletedSummaryCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "✓ Đã hoàn tiền thành công: ${numFormat.format(refundAmountLong)} ₫",
+                text = "✓ Đã hoàn tiền thành công: ${formatVndNoBreak(numFormat, refundAmountLong)}",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 14.sp,
                 color = Color(0xFF0369A1)
@@ -4205,9 +4269,9 @@ fun ReturnRequestBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -4543,10 +4607,12 @@ fun ReturnRequestBottomSheet(
                             ) {
                                 Text("Tổng thanh toán đơn hàng", fontSize = 12.sp, color = Color(0xFF4B5563))
                                 Text(
-                                    "${numFormat.format(order.totalAmount.toLong())} ₫",
+                                    formatVndNoBreak(numFormat, order.totalAmount.toLong()),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF111827)
+                                    color = Color(0xFF111827),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                             if (order.discount > 0.0) {
@@ -4556,9 +4622,11 @@ fun ReturnRequestBottomSheet(
                                 ) {
                                     Text("Đã bao gồm ưu đãi voucher", fontSize = 11.5.sp, color = Color(0xFF16A34A))
                                     Text(
-                                        "-${numFormat.format(order.discount.toLong())} ₫",
+                                        "-${formatVndNoBreak(numFormat, order.discount.toLong())}",
                                         fontSize = 11.5.sp,
-                                        color = Color(0xFF16A34A)
+                                        color = Color(0xFF16A34A),
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -4573,17 +4641,20 @@ fun ReturnRequestBottomSheet(
                                         "Khấu trừ phí vận chuyển (nhu cầu cá nhân)"
                                     },
                                     fontSize = 12.sp,
-                                    color = Color(0xFF4B5563)
+                                    color = Color(0xFF4B5563),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                                 )
                                 Text(
                                     text = if (faultParty == "STORE_FAULT") {
-                                        "Hoàn đủ (${numFormat.format(order.shippingFee.toLong())} ₫)"
+                                        "Hoàn đủ (${formatVndNoBreak(numFormat, order.shippingFee.toLong())})"
                                     } else {
-                                        "-${numFormat.format(order.shippingFee.toLong())} ₫"
+                                        "-${formatVndNoBreak(numFormat, order.shippingFee.toLong())}"
                                     },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (faultParty == "STORE_FAULT") Color(0xFF16A34A) else Color(0xFFC2410C)
+                                    color = if (faultParty == "STORE_FAULT") Color(0xFF16A34A) else Color(0xFFC2410C),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         } else {
@@ -4593,10 +4664,12 @@ fun ReturnRequestBottomSheet(
                             ) {
                                 Text("Giá trị sản phẩm trả lại", fontSize = 12.sp, color = Color(0xFF4B5563))
                                 Text(
-                                    "${numFormat.format(selectedSubtotal.toLong())} ₫",
+                                    formatVndNoBreak(numFormat, selectedSubtotal.toLong()),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF111827)
+                                    color = Color(0xFF111827),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                             if (proratedDiscount > 0.0) {
@@ -4606,10 +4679,12 @@ fun ReturnRequestBottomSheet(
                                 ) {
                                     Text("Giảm giá voucher phân bổ", fontSize = 12.sp, color = Color(0xFF16A34A))
                                     Text(
-                                        "-${numFormat.format(proratedDiscount.toLong())} ₫",
+                                        "-${formatVndNoBreak(numFormat, proratedDiscount.toLong())}",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF16A34A)
+                                        color = Color(0xFF16A34A),
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -4635,10 +4710,12 @@ fun ReturnRequestBottomSheet(
                                 color = Color(0xFF111827)
                             )
                             Text(
-                                "${numFormat.format(estimatedRefund.toLong())} ₫",
+                                formatVndNoBreak(numFormat, estimatedRefund.toLong()),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0369A1)
+                                color = Color(0xFF0369A1),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Text(
@@ -4921,9 +4998,9 @@ fun LeaveReviewBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally

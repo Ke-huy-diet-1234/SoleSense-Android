@@ -49,12 +49,14 @@ class SearchHistoryDatabase private constructor(context: Context) :
         )
         // Khởi tạo sẵn một số từ khóa gợi ý ban đầu nếu bảng trống
         val initialKeywords = listOf(
+            "Nike Air Force 1",
             "Nike Pegasus 41",
             "Adidas Ultraboost 5",
-            "Asics Gel-Nimbus",
-            "New Balance 574",
+            "Asics Novablast 4",
+            "New Balance 550",
             "Converse Chuck 70",
-            "Puma Velocity Nitro"
+            "Puma Velocity Nitro 3",
+            "Reebok Club C 85"
         )
         val now = System.currentTimeMillis()
         initialKeywords.forEachIndexed { index, kw ->

@@ -11,11 +11,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
@@ -33,13 +35,15 @@ fun ProductSummarySection(
     onFavoriteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Bộ định dạng tiền tệ Việt Nam (VNĐ)
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale("vi", "VN"))
+    // Bộ định dạng tiền tệ Việt Nam (VNĐ) dùng NBSP để không bao giờ tách ký hiệu ₫ xuống dòng
+    val numberFormatter = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
+    fun formatVnd(amount: Double): String = "${numberFormatter.format(amount.toLong())}\u00A0₫"
 
+    val isPriceRange = displayMinPrice != null && displayMaxPrice != null
     val priceString = if (displayMinPrice != null && displayMaxPrice != null) {
-        "${currencyFormatter.format(displayMinPrice)} - ${currencyFormatter.format(displayMaxPrice)}"
+        "${formatVnd(displayMinPrice)} - ${formatVnd(displayMaxPrice)}"
     } else {
-        currencyFormatter.format(displayPrice)
+        formatVnd(displayPrice)
     }
 
     Column(
@@ -94,20 +98,26 @@ fun ProductSummarySection(
                         color = Color(0xFFE53935),
                         fontSize = 21.sp,
                         lineHeight = 26.sp
-                    )
+                    ),
+                    maxLines = if (isPriceRange) 2 else 1,
+                    softWrap = isPriceRange,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 // Giá gốc gạch ngang (Chỉ hiển thị nếu có giá gốc và giá gốc > giá bán)
                 if (displayOriginalPrice != null && displayOriginalPrice > displayPrice) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = currencyFormatter.format(displayOriginalPrice),
+                        text = formatVnd(displayOriginalPrice),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = Color.Gray,
                             textDecoration = TextDecoration.LineThrough,
                             fontSize = 14.sp,
                             lineHeight = 18.sp
-                        )
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

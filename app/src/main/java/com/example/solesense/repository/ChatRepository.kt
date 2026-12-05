@@ -23,7 +23,10 @@ import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
@@ -248,15 +251,17 @@ class ChatRepository(
     /**
      * Lấy danh sách sản phẩm kèm toàn bộ biến thể (size, màu, tồn kho) chuẩn từ Firestore
      */
-    private suspend fun fetchCatalogWithVariants(): List<ProductWithVariants> {
+    private suspend fun fetchCatalogWithVariants(): List<ProductWithVariants> = coroutineScope {
         val allProducts = productRepository.getProducts().getOrDefault(emptyList())
             .filter { it.status != "DISABLED" }
-        return allProducts.map { product ->
-            val variants = productRepository.getVariantsByProductId(product.productId)
-                .getOrDefault(emptyList())
-                .filter { it.status != "DISABLED" }
-            ProductWithVariants(product, variants)
-        }
+        allProducts.map { product ->
+            async {
+                val variants = productRepository.getVariantsByProductId(product.productId)
+                    .getOrDefault(emptyList())
+                    .filter { it.status != "DISABLED" }
+                ProductWithVariants(product, variants)
+            }
+        }.awaitAll()
     }
 
     private suspend fun fetchActiveVouchersSafely(): List<Voucher> {

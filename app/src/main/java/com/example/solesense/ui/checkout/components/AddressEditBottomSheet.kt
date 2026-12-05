@@ -1,17 +1,31 @@
 package com.example.solesense.ui.checkout.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.solesense.model.user.Address
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AddressEditBottomSheet(
     isVisible: Boolean,
@@ -32,18 +46,26 @@ fun AddressEditBottomSheet(
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scrollState = rememberScrollState()
+    val focusManager = LocalFocusManager.current
+    val uiScope = rememberCoroutineScope()
+    val nameBringIntoView = remember { BringIntoViewRequester() }
+    val phoneBringIntoView = remember { BringIntoViewRequester() }
+    val detailBringIntoView = remember { BringIntoViewRequester() }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = Color.White,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Text(
                 text = "Cập nhật địa chỉ nhận hàng",
@@ -61,7 +83,19 @@ fun AddressEditBottomSheet(
                 onValueChange = { receiverName = it },
                 label = { Text("Họ và tên người nhận") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(nameBringIntoView)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            uiScope.launch {
+                                delay(180)
+                                nameBringIntoView.bringIntoView()
+                            }
+                        }
+                    }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -71,7 +105,22 @@ fun AddressEditBottomSheet(
                 onValueChange = { phone = it },
                 label = { Text("Số điện thoại") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(phoneBringIntoView)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            uiScope.launch {
+                                delay(180)
+                                phoneBringIntoView.bringIntoView()
+                            }
+                        }
+                    }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -80,7 +129,19 @@ fun AddressEditBottomSheet(
                 value = detail,
                 onValueChange = { detail = it },
                 label = { Text("Địa chỉ chi tiết (Số nhà, Đường, Quận/Huyện, Tỉnh/TP)") },
-                modifier = Modifier.fillMaxWidth()
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(detailBringIntoView)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            uiScope.launch {
+                                delay(180)
+                                detailBringIntoView.bringIntoView()
+                            }
+                        }
+                    }
             )
 
             Spacer(modifier = Modifier.height(18.dp))

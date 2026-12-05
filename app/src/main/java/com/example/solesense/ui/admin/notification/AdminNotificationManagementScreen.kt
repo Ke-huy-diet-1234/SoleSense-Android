@@ -1,6 +1,7 @@
 package com.example.solesense.ui.admin.notification
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,6 +60,8 @@ fun AdminNotificationManagementScreen(
     var campaigns by remember { mutableStateOf<List<NotificationCampaign>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var isCreateCampaignOpen by remember { mutableStateOf(false) }
+    var pendingDeleteCampaign by remember { mutableStateOf<NotificationCampaign?>(null) }
+    var isDeletingCampaign by remember { mutableStateOf(false) }
 
     fun refreshData() {
         scope.launch {
@@ -70,6 +74,17 @@ fun AdminNotificationManagementScreen(
 
     LaunchedEffect(Unit) {
         refreshData()
+    }
+
+    // Đảm bảo nút Back hệ thống đóng hộp thoại xóa/tạo chiến dịch trước, sau đó quay về Bảng điều khiển Admin
+    BackHandler {
+        when {
+            pendingDeleteCampaign != null -> {
+                if (!isDeletingCampaign) pendingDeleteCampaign = null
+            }
+            isCreateCampaignOpen -> isCreateCampaignOpen = false
+            else -> onBackClick()
+        }
     }
 
     Scaffold(
@@ -345,18 +360,125 @@ fun AdminNotificationManagementScreen(
                                             .background(Color(0xFFF3F4F6))
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Đối tượng: $targetLabel • ${dateFormat.format(camp.createdAt.toDate())}",
-                                    fontSize = 11.5.sp,
-                                    color = Color.Gray
-                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Đối tượng: $targetLabel • ${dateFormat.format(camp.createdAt.toDate())}",
+                                        fontSize = 11.5.sp,
+                                        color = Color.Gray,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
+                                    TextButton(
+                                        onClick = { pendingDeleteCampaign = camp },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFDC2626)),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Xóa chiến dịch",
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = "Xóa",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    // Dialog xác nhận xóa chiến dịch đã gửi
+    pendingDeleteCampaign?.let { targetCamp ->
+        AlertDialog(
+            onDismissRequest = { if (!isDeletingCampaign) pendingDeleteCampaign = null },
+            containerColor = Color.White,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = Color(0xFFDC2626)
+                )
+            },
+            title = {
+                Text(
+                    text = "Xóa chiến dịch thông báo?",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Chiến dịch “${targetCamp.title}” sẽ bị xóa khỏi danh sách phát hành.",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        color = Color(0xFF111827)
+                    )
+                    Text(
+                        text = "Khách hàng mới và các tài khoản đang dùng ứng dụng sẽ không còn nhận hay thấy chiến dịch này trong trung tâm thông báo nữa (các tin đẩy đã gửi ra khay thông báo trước đó không thể tự thu hồi).",
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF4B5563)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            isDeletingCampaign = true
+                            notificationRepository.deleteCampaign(targetCamp.campaignId)
+                                .onSuccess { deletedInboxCount ->
+                                    campaigns = campaigns.filterNot { it.campaignId == targetCamp.campaignId }
+                                    pendingDeleteCampaign = null
+                                    val note = if (deletedInboxCount > 0) {
+                                        "Đã xóa chiến dịch & thu hồi $deletedInboxCount hộp thư khách!"
+                                    } else {
+                                        "Đã xóa chiến dịch thông báo!"
+                                    }
+                                    Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { e ->
+                                    Toast.makeText(
+                                        context,
+                                        "Lỗi xóa chiến dịch: ${e.message ?: "Không xác định"}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            isDeletingCampaign = false
+                        }
+                    },
+                    enabled = !isDeletingCampaign,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) {
+                    Text(
+                        text = if (isDeletingCampaign) "Đang xóa..." else "Xóa chiến dịch",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { if (!isDeletingCampaign) pendingDeleteCampaign = null },
+                    enabled = !isDeletingCampaign
+                ) {
+                    Text("Hủy", color = Color(0xFF4B5563))
+                }
+            }
+        )
     }
 
     // =========================================================================
@@ -411,16 +533,17 @@ private fun CreateCampaignDialog(
             tonalElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .imePadding()
+                .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(vertical = 16.dp)
+                .imePadding()
+                .padding(vertical = 12.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
+                        .padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -453,7 +576,7 @@ private fun CreateCampaignDialog(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedTextField(
@@ -553,18 +676,26 @@ private fun CreateCampaignDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         onClick = { if (!isSending) onDismiss() },
                         enabled = !isSending,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .weight(0.85f)
-                            .height(44.dp)
+                            .weight(1f)
+                            .heightIn(min = 46.dp)
                     ) {
-                        Text("Hủy", fontWeight = FontWeight.SemiBold, color = Color(0xFF4B5563))
+                        Text(
+                            text = "Hủy",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = Color(0xFF4B5563),
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     Button(
                         onClick = {
@@ -582,14 +713,18 @@ private fun CreateCampaignDialog(
                         enabled = !isSending && !imageState.isUploading,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .weight(1.45f)
-                            .height(44.dp)
+                            .weight(1.6f)
+                            .heightIn(min = 46.dp)
                     ) {
                         Text(
                             text = if (isSending) "Đang gửi..." else "Phát hành ngay",
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -627,7 +762,7 @@ private fun CreateCampaignDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Thông báo sẽ được phát hành ngay tới khách hàng và không thể thu hồi.",
+                            text = "Thông báo đẩy sẽ gửi ngay tới thiết bị khách hàng (bạn có thể xóa chiến dịch sau để ngừng hiển thị trong ứng dụng).",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF92400E),
@@ -707,11 +842,14 @@ private fun CreateCampaignDialog(
                         }
                     },
                     enabled = !isSending,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
                 ) {
                     Text(
                         text = if (isSending) "Đang phát hành..." else "Xác nhận phát hành",
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             },
@@ -747,7 +885,7 @@ private fun HighContrastOptionButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 11.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -756,17 +894,18 @@ private fun HighContrastOptionButton(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
             }
             Text(
                 text = label,
                 color = if (selected) Color.White else Color(0xFF374151),
                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

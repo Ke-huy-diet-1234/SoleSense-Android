@@ -1,6 +1,7 @@
 package com.example.solesense.ui.admin.product
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,6 +49,7 @@ import com.example.solesense.repository.CategoryRepository
 import com.example.solesense.ui.components.DualModeImagePicker
 import com.example.solesense.ui.components.ImageInputMode
 import com.example.solesense.ui.components.rememberDualModeImageState
+import com.example.solesense.utils.DatabaseSeeder
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -104,6 +106,7 @@ fun AdminProductManagementScreen(
     var managingVariantsForProduct by remember { mutableStateOf<Product?>(null) }
     var productPendingToggleStatus by remember { mutableStateOf<Product?>(null) }
     var isTogglingStatus by remember { mutableStateOf(false) }
+    var isSeedingCatalog by remember { mutableStateOf(false) }
 
     fun refreshProducts() {
         scope.launch {
@@ -114,6 +117,27 @@ fun AdminProductManagementScreen(
                 Toast.makeText(context, "Lỗi tải danh sách sản phẩm: ${e.message}", Toast.LENGTH_SHORT).show()
             }
             isLoading = false
+        }
+    }
+
+    fun triggerCatalogSync() {
+        if (isSeedingCatalog) return
+        scope.launch {
+            isSeedingCatalog = true
+            val report = DatabaseSeeder().seedCatalogWithReport(forceOverwrite = false)
+            Toast.makeText(
+                context,
+                report.message.ifBlank {
+                    if (report.success) "Đã đồng bộ dữ liệu giày thành công!" else "Không thể đồng bộ dữ liệu mẫu"
+                },
+                Toast.LENGTH_LONG
+            ).show()
+            if (report.success) {
+                productRepository.getAllProductsForAdmin().onSuccess { list ->
+                    products = list
+                }
+            }
+            isSeedingCatalog = false
         }
     }
 
@@ -129,6 +153,24 @@ fun AdminProductManagementScreen(
 
     val brandMap = remember(brands) { brands.associateBy { it.brandId.lowercase() } }
     val categoryMap = remember(categories) { categories.associateBy { it.categoryId.lowercase() } }
+
+    // Đảm bảo nút Back hệ thống đóng các hộp thoại/sheet con trước, sau đó quay về Bảng điều khiển Admin
+    BackHandler {
+        when {
+            productPendingToggleStatus != null -> {
+                if (!isTogglingStatus) productPendingToggleStatus = null
+            }
+            managingVariantsForProduct != null -> {
+                managingVariantsForProduct = null
+                refreshProducts()
+            }
+            isCreatingNewProduct || editingProduct != null -> {
+                isCreatingNewProduct = false
+                editingProduct = null
+            }
+            else -> onBackClick()
+        }
+    }
 
     val statusTabs = listOf(
         "ALL" to "Tất cả (${products.size})",
@@ -282,6 +324,70 @@ fun AdminProductManagementScreen(
                         )
                     }
                 }
+
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFFEEF2FF),
+                        border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
+                        modifier = Modifier.clickable(enabled = !isSeedingCatalog) { triggerCatalogSync() }
+                    ) {
+                        Text(
+                            text = if (isSeedingCatalog) "Đang nạp..." else "Đồng bộ ${DatabaseSeeder.EXPECTED_CATALOG_COUNT} mẫu",
+                            color = Color(0xFF3730A3),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+
+            if (!isLoading && products.size < DatabaseSeeder.EXPECTED_CATALOG_COUNT) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF0FDF4),
+                    border = BorderStroke(1.dp, Color(0xFF86EFAC)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 8.dp)
+                        .clickable(enabled = !isSeedingCatalog) { triggerCatalogSync() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Kho hiện có ${products.size}/${DatabaseSeeder.EXPECTED_CATALOG_COUNT} mẫu giày chuẩn",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color(0xFF166534)
+                            )
+                            Text(
+                                text = "Chạm để tự động đổ thêm ${DatabaseSeeder.EXPECTED_CATALOG_COUNT - products.size} mẫu giày mới & biến thể lên Firestore (không ghi đè đơn cũ).",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF15803D)
+                            )
+                        }
+                        if (isSeedingCatalog) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFF166534)
+                            )
+                        } else {
+                            Text(
+                                text = "Nạp ngay",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                color = Color(0xFF166534)
+                            )
+                        }
+                    }
+                }
             }
 
             if (isLoading) {
@@ -427,10 +533,11 @@ fun AdminProductManagementScreen(
                                         }
 
                                         Text(
-                                            text = "Kho: ${product.totalStockQuantity} đôi • Đã bán: ${product.totalSoldCount}",
+                                            text = "Kho: ${product.totalStockQuantity}\u00A0đôi • Đã bán: ${product.totalSoldCount}",
                                             fontSize = 12.sp,
                                             color = Color(0xFF4B5563),
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -450,15 +557,16 @@ fun AdminProductManagementScreen(
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF111827)),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                         modifier = Modifier
-                                            .weight(1.25f)
-                                            .height(36.dp)
+                                            .weight(1.38f)
+                                            .heightIn(min = 36.dp)
                                     ) {
                                         Text(
                                             text = "Biến thể & Kho",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            softWrap = false
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
@@ -470,15 +578,16 @@ fun AdminProductManagementScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                         modifier = Modifier
-                                            .weight(0.8f)
-                                            .height(36.dp)
+                                            .weight(0.78f)
+                                            .heightIn(min = 36.dp)
                                     ) {
                                         Text(
                                             text = "Sửa SP",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            softWrap = false
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
@@ -491,15 +600,16 @@ fun AdminProductManagementScreen(
                                         ),
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                         modifier = Modifier
-                                            .weight(0.8f)
-                                            .height(36.dp)
+                                            .weight(0.84f)
+                                            .heightIn(min = 36.dp)
                                     ) {
                                         Text(
-                                            text = if (isDisabled) "Mở bán" else "Ẩn SP",
+                                            text = if (isDisabled) "Hiện SP" else "Ẩn SP",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            softWrap = false
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -586,13 +696,16 @@ fun AdminProductManagementScreen(
                         }
                     },
                     enabled = !isTogglingStatus,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isCurrentlyDisabled) Color(0xFF16A34A) else Color(0xFFDC2626)
                     )
                 ) {
                     Text(
-                        text = if (isTogglingStatus) "Đang xử lý..." else "Xác nhận $nextActionLabel",
-                        fontWeight = FontWeight.Bold
+                        text = if (isTogglingStatus) "Đang xử lý..." else nextActionLabel,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             },
@@ -742,16 +855,17 @@ private fun AddOrEditProductDialog(
             tonalElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .imePadding()
+                .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(vertical = 16.dp)
+                .imePadding()
+                .padding(vertical = 12.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
+                        .padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -778,13 +892,13 @@ private fun AddOrEditProductDialog(
 
                 HorizontalDivider(color = Color(0xFFF3F4F6))
 
-                // Form cuộn mượt
+                // Form cuộn mượt với khoảng đệm trên/dưới rộng rãi, không bị sát mép header
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedTextField(
@@ -1008,22 +1122,29 @@ private fun AddOrEditProductDialog(
 
                 HorizontalDivider(color = Color(0xFFF3F4F6))
 
-                // Footer buttons cố định
+                // Footer buttons cố định — cân đối tỷ lệ và padding để không bao giờ bị cắt chữ
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         onClick = { if (!isSaving) onDismiss() },
                         enabled = !isSaving,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .weight(0.9f)
-                            .height(44.dp)
+                            .weight(1f)
+                            .heightIn(min = 46.dp)
                     ) {
-                        Text("Hủy", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Hủy",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     Button(
                         onClick = {
@@ -1050,14 +1171,18 @@ private fun AddOrEditProductDialog(
                         enabled = !isSaving && !productImageState.isUploading,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF111827)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .weight(1.4f)
-                            .height(44.dp)
+                            .weight(1.65f)
+                            .heightIn(min = 46.dp)
                     ) {
                         Text(
-                            text = if (isSaving) "Đang lưu..." else if (current == null) "Lưu sản phẩm" else "Cập nhật sản phẩm",
+                            text = if (isSaving) "Đang lưu..." else if (current == null) "Thêm sản phẩm" else "Cập nhật SP",
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1231,6 +1356,18 @@ private fun VariantAndStockManagementBottomSheet(
         containerColor = Color.White,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        // Nút Back hệ thống đóng form nhập/xuất hoặc form thêm biến thể trước, sau đó đóng Sheet về danh sách sản phẩm
+        BackHandler {
+            when {
+                isCommittingStock || isSavingVariant -> Unit
+                showStockConfirmDialog -> showStockConfirmDialog = false
+                showAddVariantConfirmDialog -> showAddVariantConfirmDialog = false
+                selectedVariantForStock != null -> selectedVariantForStock = null
+                isAddingVariant -> isAddingVariant = false
+                else -> onDismiss()
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1242,7 +1379,7 @@ private fun VariantAndStockManagementBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1278,8 +1415,8 @@ private fun VariantAndStockManagementBottomSheet(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isAddingVariant) Color(0xFF6B7280) else Color(0xFF1E88E5)
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(34.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
                     Text(
                         text = if (isAddingVariant) "Đóng form" else "+ Thêm size/màu",
@@ -1421,11 +1558,18 @@ private fun VariantAndStockManagementBottomSheet(
                                         onClick = { isAddingVariant = false },
                                         enabled = !isSavingVariant,
                                         shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                         modifier = Modifier
-                                            .weight(0.85f)
-                                            .height(42.dp)
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
                                     ) {
-                                        Text("Hủy", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = "Hủy",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                     Button(
                                         onClick = {
@@ -1455,13 +1599,18 @@ private fun VariantAndStockManagementBottomSheet(
                                         enabled = !isSavingVariant && !variantImageState.isUploading,
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                         modifier = Modifier
-                                            .weight(1.45f)
-                                            .height(42.dp)
+                                            .weight(1.6f)
+                                            .heightIn(min = 44.dp)
                                     ) {
                                         Text(
-                                            text = if (isSavingVariant) "Đang lưu..." else "Lưu biến thể mới",
-                                            fontWeight = FontWeight.Bold
+                                            text = if (isSavingVariant) "Đang lưu..." else "Lưu biến thể",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -1768,7 +1917,7 @@ private fun VariantAndStockManagementBottomSheet(
                                     }
                                 }
 
-                                // Nút Hủy & Xác nhận cập nhật kho
+                                // Nút Hủy & Xác nhận cập nhật kho — gọn gàng, không bao giờ cắt chữ trên màn hẹp
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1777,25 +1926,36 @@ private fun VariantAndStockManagementBottomSheet(
                                         onClick = { selectedVariantForStock = null },
                                         enabled = !isCommittingStock,
                                         shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                         modifier = Modifier
-                                            .weight(0.85f)
-                                            .height(42.dp)
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
                                     ) {
-                                        Text("Hủy", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = "Hủy",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                     Button(
                                         onClick = { showStockConfirmDialog = true },
                                         enabled = canSubmitStock,
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                         modifier = Modifier
-                                            .weight(1.5f)
-                                            .height(42.dp)
+                                            .weight(1.6f)
+                                            .heightIn(min = 44.dp)
                                     ) {
                                         Text(
-                                            text = "Xác nhận cập nhật kho",
+                                            text = "Xác nhận",
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -2161,7 +2321,7 @@ private fun StockModeToggleButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -2170,17 +2330,18 @@ private fun StockModeToggleButton(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(4.dp))
             }
             Text(
                 text = label,
                 color = if (selected) Color.White else Color(0xFF374151),
                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

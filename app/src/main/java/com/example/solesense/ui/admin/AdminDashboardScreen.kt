@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +29,7 @@ import com.example.solesense.model.catalog.Product
 import com.example.solesense.model.order.Order
 import com.example.solesense.model.user.User
 import com.example.solesense.push.PushNavigationBus
+import com.example.solesense.utils.DatabaseSeeder
 import com.example.solesense.ui.admin.notification.AdminNotificationManagementScreen
 import com.example.solesense.ui.admin.ops.AdminCustomerOpsScreen
 import com.example.solesense.ui.admin.order.AdminOrderManagementScreen
@@ -45,9 +47,9 @@ fun AdminDashboardScreen(
     onSwitchToCustomerView: () -> Unit = {},
     onLogoutClick: () -> Unit
 ) {
-    var activeSubScreen by remember { mutableStateOf<String?>(null) } // "VOUCHER", "ORDER", "NOTIFICATION", "PRODUCT", "OPS"
-    var activeOrderInitialFilter by remember { mutableStateOf("ALL") }
-    var activeOpsInitialTab by remember { mutableStateOf("USERS") }
+    var activeSubScreen by rememberSaveable { mutableStateOf<String?>(null) } // "VOUCHER", "ORDER", "NOTIFICATION", "PRODUCT", "OPS"
+    var activeOrderInitialFilter by rememberSaveable { mutableStateOf("ALL") }
+    var activeOpsInitialTab by rememberSaveable { mutableStateOf("USERS") }
 
     // Lắng nghe Deep-Link khi Admin bấm vào Thông báo màn hình (FCM)
     val pendingPushNav by PushNavigationBus.pendingNavigation.collectAsState()
@@ -105,6 +107,9 @@ fun AdminDashboardScreen(
         if (activeSubScreen != null) return@LaunchedEffect
         isLoadingStats = true
         try {
+            // Tự động bổ sung danh mục chuẩn mới nhất (48 mẫu) nếu Firestore chưa cập nhật
+            runCatching { DatabaseSeeder().ensureRichCatalogSeeded() }
+
             val db = FirebaseFirestore.getInstance()
             val ordersSnap = db.collection("orders").get().await()
             val orders = ordersSnap.documents.mapNotNull { doc ->
@@ -182,7 +187,6 @@ fun AdminDashboardScreen(
     when (activeSubScreen) {
         "VOUCHER" -> {
             AdminVoucherManagementScreen(onBackClick = { activeSubScreen = null })
-            return
         }
         "ORDER" -> {
             AdminOrderManagementScreen(
@@ -192,21 +196,18 @@ fun AdminDashboardScreen(
                     activeOrderInitialFilter = "ALL"
                 }
             )
-            return
         }
         "NOTIFICATION" -> {
             AdminNotificationManagementScreen(
                 adminUid = user.userId,
                 onBackClick = { activeSubScreen = null }
             )
-            return
         }
         "PRODUCT" -> {
             AdminProductManagementScreen(
                 adminUid = user.userId,
                 onBackClick = { activeSubScreen = null }
             )
-            return
         }
         "OPS" -> {
             AdminCustomerOpsScreen(
@@ -218,17 +219,15 @@ fun AdminDashboardScreen(
                     activeOpsInitialTab = "USERS"
                 }
             )
-            return
         }
-    }
+        else -> {
+            val subtitleText = if (user.email.isNotBlank()) {
+                "${user.fullName} (${user.email})"
+            } else {
+                user.fullName.ifBlank { "Administrator" }
+            }
 
-    val subtitleText = if (user.email.isNotBlank()) {
-        "${user.fullName} (${user.email})"
-    } else {
-        user.fullName.ifBlank { "Administrator" }
-    }
-
-    Scaffold(
+            Scaffold(
         containerColor = Color(0xFFF6F7FB),
         topBar = {
             Surface(
@@ -346,8 +345,8 @@ fun AdminDashboardScreen(
                     )
                     AdminStatCard(
                         title = "Doanh thu thực nhận",
-                        value = if (isLoadingStats) "..." else "${numFormat.format(confirmedRevenue.toLong())} ₫",
-                        subtitle = "Tổng đặt: ${numFormat.format(totalOrderValue.toLong())} ₫",
+                        value = if (isLoadingStats) "..." else "${numFormat.format(confirmedRevenue.toLong())}\u00A0₫",
+                        subtitle = "Tổng đặt: ${numFormat.format(totalOrderValue.toLong())}\u00A0₫",
                         accentColor = Color(0xFF2E7D32),
                         modifier = Modifier
                             .weight(1f)
@@ -457,11 +456,14 @@ fun AdminDashboardScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = "Đã bán: ${p.totalSoldCount} • Kho: ${p.totalStockQuantity}",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF15803D)
+                                        color = Color(0xFF15803D),
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -541,6 +543,8 @@ fun AdminDashboardScreen(
                     )
                 }
             }
+        }
+    }
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,9 +62,9 @@ fun SupportDashboardScreen(
     val scope = rememberCoroutineScope()
     val chatRepository = remember { ChatRepository() }
 
-    var showCustomerOpsSubScreen by remember { mutableStateOf(false) }
-    var opsInitialTab by remember { mutableStateOf("RETURNS") }
-    var selectedTicketTab by remember { mutableStateOf("WAITING") } // WAITING, ASSIGNED, RESOLVED
+    var showCustomerOpsSubScreen by rememberSaveable { mutableStateOf(false) }
+    var opsInitialTab by rememberSaveable { mutableStateOf("RETURNS") }
+    var selectedTicketTab by rememberSaveable { mutableStateOf("WAITING") } // WAITING, ASSIGNED, RESOLVED
 
     // Lắng nghe danh sách ticket đang phụ trách (ASSIGNED), đang chờ (WAITING) và đã hoàn tất (RESOLVED) realtime từ Firestore
     val assignedRequestsFlow = remember(user.userId) { chatRepository.getAssignedSupportRequestsFlow(user.userId) }
@@ -74,12 +75,12 @@ fun SupportDashboardScreen(
     val resolvedRequests by resolvedRequestsFlow.collectAsState(initial = emptyList())
 
     // Trạng thái hội thoại mà nhân viên đang mở để chat trực tiếp
-    var activeChatId by remember { mutableStateOf<String?>(null) }
-    var activeRequestId by remember { mutableStateOf<String?>(null) }
-    var activeCustomerName by remember { mutableStateOf("") }
-    var activeCustomerUserId by remember { mutableStateOf("") }
-    var isActiveChatReadOnly by remember { mutableStateOf(false) }
-    var isChatSheetOpen by remember { mutableStateOf(false) }
+    var activeChatId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeRequestId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeCustomerName by rememberSaveable { mutableStateOf("") }
+    var activeCustomerUserId by rememberSaveable { mutableStateOf("") }
+    var isActiveChatReadOnly by rememberSaveable { mutableStateOf(false) }
+    var isChatSheetOpen by rememberSaveable { mutableStateOf(false) }
 
     // Lắng nghe Deep-Link khi Nhân viên CSKH bấm vào Thông báo màn hình (FCM)
     val pendingPushNav by PushNavigationBus.pendingNavigation.collectAsState()
@@ -123,6 +124,15 @@ fun SupportDashboardScreen(
         }
     }
 
+    // Thứ tự ưu tiên nút Back hệ thống từ ngoài vào trong: Tab phụ -> Phòng chat -> Màn Đổi/trả & Đánh giá
+    BackHandler(enabled = !showCustomerOpsSubScreen && !isChatSheetOpen && selectedTicketTab != "WAITING") {
+        selectedTicketTab = "WAITING"
+    }
+
+    BackHandler(enabled = !showCustomerOpsSubScreen && isChatSheetOpen) {
+        isChatSheetOpen = false
+    }
+
     BackHandler(enabled = showCustomerOpsSubScreen) {
         showCustomerOpsSubScreen = false
     }
@@ -134,10 +144,8 @@ fun SupportDashboardScreen(
             initialTab = opsInitialTab,
             onBackClick = { showCustomerOpsSubScreen = false }
         )
-        return
-    }
-
-    Scaffold(
+    } else {
+        Scaffold(
         containerColor = Color(0xFFF6F7FB),
         topBar = {
             Surface(
@@ -285,15 +293,17 @@ fun SupportDashboardScreen(
                                 .clickable { selectedTicketTab = code }
                         ) {
                             Box(
-                                modifier = Modifier.padding(vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = label,
                                     color = if (isSel) Color.White else Color(0xFF374151),
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    maxLines = 1
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -430,9 +440,17 @@ fun SupportDashboardScreen(
                                             isChatSheetOpen = true
                                         },
                                         shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("Xem lại lịch sử hội thoại", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "Xem lại lịch sử hội thoại",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -503,6 +521,7 @@ fun SupportDashboardScreen(
             chatRepository = chatRepository,
             onDismiss = { isChatSheetOpen = false }
         )
+    }
     }
 }
 
@@ -601,25 +620,32 @@ private fun AssignedSupportTicketCard(
                     onClick = onOpenChatClick,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2)),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1.15f)
                 ) {
                     Text(
                         text = "Mở phòng chat",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 OutlinedButton(
                     onClick = onResolveClick,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(0.85f)
                 ) {
                     Text(
                         text = "Hoàn tất",
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF2E7D32),
-                        fontSize = 13.sp
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -687,12 +713,16 @@ private fun RealSupportTicketCard(
                 onClick = onAcceptClick,
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "Tiếp nhận hỗ trợ ngay",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -791,11 +821,21 @@ private fun StaffLiveChatBottomSheet(
         containerColor = Color.White,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
+        // Trong phòng chat CSKH: ấn Back đóng bảng tra cứu phụ trước, sau đó đóng phòng chat về danh sách ticket
+        BackHandler {
+            if (activeHelperPanel != null) {
+                activeHelperPanel = null
+            } else {
+                onDismiss()
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
                 .navigationBarsPadding()
+                .imePadding()
         ) {
             // Header
             Row(
@@ -805,17 +845,25 @@ private fun StaffLiveChatBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Text(
                         text = "Khách hàng: $customerName",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (isReadOnly) "Phiên đã hoàn tất (Chế độ xem lịch sử)" else "Bạn đang trực tiếp phụ trách phiên này",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = if (isReadOnly) Color.Gray else Color(0xFF2E7D32),
                             fontSize = 11.sp
-                        )
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -835,9 +883,15 @@ private fun StaffLiveChatBottomSheet(
                             },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) {
-                            Text("Bàn giao", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Bàn giao",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
 
                         Button(
@@ -851,9 +905,15 @@ private fun StaffLiveChatBottomSheet(
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) {
-                            Text("Kết thúc", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Kết thúc",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 
@@ -884,12 +944,15 @@ private fun StaffLiveChatBottomSheet(
                             }
                     ) {
                         Text(
-                            text = "📦 Tra cứu đơn của khách",
+                            text = "📦 Tra cứu đơn khách",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (activeHelperPanel == "ORDERS") Color.White else Color(0xFF1F2937),
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 6.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
                         )
                     }
 
@@ -905,12 +968,15 @@ private fun StaffLiveChatBottomSheet(
                             }
                     ) {
                         Text(
-                            text = "👟 Tra cứu kho & gợi ý SP",
+                            text = "👟 Tra cứu kho & SP",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (activeHelperPanel == "STOCK") Color.White else Color(0xFF1F2937),
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 6.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
                         )
                     }
                 }
@@ -963,9 +1029,16 @@ private fun StaffLiveChatBottomSheet(
                                             onClick = {
                                                 inputStaffText = "Đơn hàng #${ord.orderCode} của bạn hiện đang ở trạng thái ${ord.orderStatus} (Tổng: ${numFormat.format(ord.totalAmount.toLong())} ₫)."
                                                 activeHelperPanel = null
-                                            }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
-                                            Text("Chèn vào tin", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = "Chèn vào tin",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                         }
                                     }
                                 }
@@ -1012,9 +1085,16 @@ private fun StaffLiveChatBottomSheet(
                                         onClick = {
                                             inputStaffText = "Mình gợi ý cho bạn mẫu ${prod.name} (Giá ưu đãi: ${numFormat.format(price.toLong())} ₫, hiện còn ${prod.totalStockQuantity} đôi sẵn kho) nhé!"
                                             activeHelperPanel = null
-                                        }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                     ) {
-                                        Text("Gợi ý mẫu này", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "Gợi ý mẫu này",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                 }
                             }

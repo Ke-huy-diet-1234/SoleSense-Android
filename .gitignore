@@ -21,3 +21,6 @@ local.properties
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Local thesis backup files
+report_assets/BACKUP_GOC_*.docx

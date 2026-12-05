@@ -2,6 +2,7 @@ package com.example.solesense.ui.admin.ops
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -253,6 +254,28 @@ fun AdminCustomerOpsScreen(
         loadAllOpsData()
     }
 
+    // Đảm bảo nút Back hệ thống đóng ảnh phóng to / hộp thoại nghiệp vụ trước, sau đó quay về Dashboard Admin hoặc Support
+    BackHandler {
+        when {
+            zoomingImageUrl != null -> zoomingImageUrl = null
+            isMutatingOps -> Unit
+            replyingToReview != null -> replyingToReview = null
+            escalatingMissingBankReturn != null -> escalatingMissingBankReturn = null
+            reportingInvalidBankReturn != null -> reportingInvalidBankReturn = null
+            refundingReturnRequest != null -> refundingReturnRequest = null
+            resolvingExchangeDispute != null -> resolvingExchangeDispute = null
+            completingExchangeReturn != null -> completingExchangeReturn = null
+            shippingExchangeReturn != null -> shippingExchangeReturn = null
+            inspectingWarehouseReturn != null -> inspectingWarehouseReturn = null
+            cancellingExpiredExchange != null -> cancellingExpiredExchange = null
+            convertingExchangePair != null -> convertingExchangePair = null
+            reviewingReturnPair != null -> reviewingReturnPair = null
+            pendingLockToggle != null -> pendingLockToggle = null
+            pendingRoleChange != null -> pendingRoleChange = null
+            else -> onBackClick()
+        }
+    }
+
     val tabs = remember(isAdmin, users.size, reviews.size, returnRequests.size) {
         if (isAdmin) {
             listOf(
@@ -367,7 +390,7 @@ fun AdminCustomerOpsScreen(
                                         text = label,
                                         color = if (isSel) Color.White else Color(0xFF4B5563),
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -664,9 +687,15 @@ fun AdminCustomerOpsScreen(
                                                 shape = RoundedCornerShape(12.dp),
                                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF111827)),
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                                modifier = Modifier.height(32.dp)
+                                                modifier = Modifier.heightIn(min = 32.dp)
                                             ) {
-                                                Text("Phản hồi khách", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    text = "Phản hồi khách",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
                                             }
 
                                             OutlinedButton(
@@ -699,12 +728,14 @@ fun AdminCustomerOpsScreen(
                                                 },
                                                 shape = RoundedCornerShape(12.dp),
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                                modifier = Modifier.height(32.dp)
+                                                modifier = Modifier.heightIn(min = 32.dp)
                                             ) {
                                                 Text(
                                                     text = if (isHidden) "Hiện lại" else "Ẩn đánh giá",
                                                     fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
@@ -1231,16 +1262,18 @@ fun AdminCustomerOpsScreen(
                                                         enabled = !isMutatingOps,
                                                         shape = RoundedCornerShape(12.dp),
                                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .height(38.dp)
+                                                            .heightIn(min = 38.dp)
                                                     ) {
                                                         Text(
                                                             text = "Kiểm định hàng hoàn tại kho",
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.Bold,
                                                             maxLines = 1,
-                                                            softWrap = false
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
 
@@ -1254,16 +1287,18 @@ fun AdminCustomerOpsScreen(
                                                                 enabled = !isMutatingOps,
                                                                 shape = RoundedCornerShape(12.dp),
                                                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .height(36.dp)
+                                                                    .heightIn(min = 36.dp)
                                                             ) {
                                                                 Text(
                                                                     text = "Hủy quá hạn & giải phóng kho",
                                                                     fontSize = 12.sp,
                                                                     fontWeight = FontWeight.Bold,
                                                                     maxLines = 1,
-                                                                    softWrap = false
+                                                                    softWrap = false,
+                                                                    overflow = TextOverflow.Ellipsis
                                                                 )
                                                             }
                                                         } else {
@@ -1273,16 +1308,18 @@ fun AdminCustomerOpsScreen(
                                                                 shape = RoundedCornerShape(12.dp),
                                                                 border = BorderStroke(1.dp, Color(0xFFDC2626)),
                                                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .height(35.dp)
+                                                                    .heightIn(min = 35.dp)
                                                             ) {
                                                                 Text(
                                                                     text = "Hủy quá hạn & giải phóng kho",
                                                                     fontSize = 11.5.sp,
                                                                     fontWeight = FontWeight.Bold,
                                                                     maxLines = 1,
-                                                                    softWrap = false
+                                                                    softWrap = false,
+                                                                    overflow = TextOverflow.Ellipsis
                                                                 )
                                                             }
                                                         }
@@ -1376,16 +1413,18 @@ fun AdminCustomerOpsScreen(
                                                         enabled = !isMutatingOps,
                                                         shape = RoundedCornerShape(12.dp),
                                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .height(38.dp)
+                                                            .heightIn(min = 38.dp)
                                                     ) {
                                                         Text(
                                                             text = "Xuất kho giao sản phẩm đổi",
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.Bold,
                                                             maxLines = 1,
-                                                            softWrap = false
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 } else {
@@ -1432,16 +1471,18 @@ fun AdminCustomerOpsScreen(
                                                                 enabled = !isMutatingOps,
                                                                 shape = RoundedCornerShape(12.dp),
                                                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
+                                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .height(38.dp)
+                                                                    .heightIn(min = 38.dp)
                                                             ) {
                                                                 Text(
                                                                     text = "Chuyển khoản & đính biên lai",
                                                                     fontSize = 12.sp,
                                                                     fontWeight = FontWeight.Bold,
                                                                     maxLines = 1,
-                                                                    softWrap = false
+                                                                    softWrap = false,
+                                                                    overflow = TextOverflow.Ellipsis
                                                                 )
                                                             }
                                                             OutlinedButton(
@@ -1450,9 +1491,10 @@ fun AdminCustomerOpsScreen(
                                                                 shape = RoundedCornerShape(12.dp),
                                                                 border = BorderStroke(1.dp, Color(0xFFDC2626)),
                                                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .height(35.dp)
+                                                                    .heightIn(min = 35.dp)
                                                             ) {
                                                                 Text(
                                                                     text = "Báo sai STK",
@@ -1485,9 +1527,10 @@ fun AdminCustomerOpsScreen(
                                                                 shape = RoundedCornerShape(12.dp),
                                                                 border = BorderStroke(1.dp, Color(0xFFDC2626)),
                                                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .height(35.dp)
+                                                                    .heightIn(min = 35.dp)
                                                             ) {
                                                                 Text(
                                                                     text = "Báo sai STK",
@@ -1536,16 +1579,18 @@ fun AdminCustomerOpsScreen(
                                                         shape = RoundedCornerShape(12.dp),
                                                         border = BorderStroke(1.dp, Color(0xFF16A34A)),
                                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF15803D)),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .height(36.dp)
+                                                            .heightIn(min = 36.dp)
                                                     ) {
                                                         Text(
                                                             text = "Hỗ trợ xác nhận hoàn tất đổi hàng",
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.Bold,
                                                             maxLines = 1,
-                                                            softWrap = false
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 }
@@ -1591,16 +1636,18 @@ fun AdminCustomerOpsScreen(
                                                         enabled = !isMutatingOps,
                                                         shape = RoundedCornerShape(12.dp),
                                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .height(38.dp)
+                                                            .heightIn(min = 38.dp)
                                                     ) {
                                                         Text(
-                                                            text = "Đã giải quyết xong • Hoàn tất đổi hàng",
+                                                            text = "Đã giải quyết • Hoàn tất đổi hàng",
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.Bold,
                                                             maxLines = 1,
-                                                            softWrap = false
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 }
@@ -1763,16 +1810,18 @@ fun AdminCustomerOpsScreen(
                                                             enabled = !isMutatingOps,
                                                             shape = RoundedCornerShape(12.dp),
                                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
+                                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                             modifier = Modifier
                                                                 .fillMaxWidth()
-                                                                .height(38.dp)
+                                                                .heightIn(min = 38.dp)
                                                         ) {
                                                             Text(
                                                                 text = "Cập nhật biên lai bổ sung",
                                                                 fontSize = 12.sp,
                                                                 fontWeight = FontWeight.Bold,
                                                                 maxLines = 1,
-                                                                softWrap = false
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
                                                             )
                                                         }
                                                         OutlinedButton(
@@ -1781,16 +1830,18 @@ fun AdminCustomerOpsScreen(
                                                             shape = RoundedCornerShape(12.dp),
                                                             border = BorderStroke(1.dp, Color(0xFFDC2626)),
                                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                             modifier = Modifier
                                                                 .fillMaxWidth()
-                                                                .height(35.dp)
+                                                                .heightIn(min = 35.dp)
                                                         ) {
                                                             Text(
                                                                 text = "Mở khóa cho khách sửa STK",
                                                                 fontSize = 12.sp,
                                                                 fontWeight = FontWeight.Bold,
                                                                 maxLines = 1,
-                                                                softWrap = false
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
                                                             )
                                                         }
                                                     } else {
@@ -1814,16 +1865,18 @@ fun AdminCustomerOpsScreen(
                                                             shape = RoundedCornerShape(12.dp),
                                                             border = BorderStroke(1.dp, Color(0xFFDC2626)),
                                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                             modifier = Modifier
                                                                 .fillMaxWidth()
-                                                                .height(35.dp)
+                                                                .heightIn(min = 35.dp)
                                                         ) {
                                                             Text(
                                                                 text = "Mở khóa cho khách sửa STK",
                                                                 fontSize = 12.sp,
                                                                 fontWeight = FontWeight.Bold,
                                                                 maxLines = 1,
-                                                                softWrap = false
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
                                                             )
                                                         }
                                                     }
@@ -2237,9 +2290,15 @@ fun AdminCustomerOpsScreen(
                         }
                     },
                     enabled = !isMutatingOps && convertNoteInput.trim().isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
                 ) {
-                    Text("Chuyển sang trả hàng hoàn tiền", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Chuyển sang trả hàng",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             },
             dismissButton = {
@@ -2683,14 +2742,18 @@ fun AdminCustomerOpsScreen(
                                 onClick = { qcImagesPicker.launch("image/*") },
                                 enabled = !isUploadingQcImages && !isMutatingOps,
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Chọn ảnh chụp thực tế từ thư viện",
+                                    text = "Chọn ảnh kiểm định từ máy",
                                     fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -3471,16 +3534,18 @@ private fun MissingBankActionSection(
                 onClick = {},
                 enabled = false,
                 shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .heightIn(min = 36.dp)
             ) {
                 Text(
-                    text = "🔒 Hoàn tiền đã khóa (chờ khách bổ sung STK)",
+                    text = "🔒 Đã khóa hoàn tiền (chờ khách nhập STK)",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -3496,9 +3561,10 @@ private fun MissingBankActionSection(
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = if (canRemindBank) Color(0xFFC2410C) else Color(0xFF9CA3AF)
             ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .heightIn(min = 36.dp)
         ) {
             Text(
                 text = if (canRemindBank) {
@@ -3509,7 +3575,8 @@ private fun MissingBankActionSection(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -3519,16 +3586,18 @@ private fun MissingBankActionSection(
                 enabled = !isBusy,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .heightIn(min = 36.dp)
             ) {
                 Text(
                     text = "Tạo phiếu CSKH ưu tiên cao",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

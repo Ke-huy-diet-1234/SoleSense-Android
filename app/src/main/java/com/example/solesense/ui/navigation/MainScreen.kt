@@ -2,6 +2,7 @@ package com.example.solesense.ui.navigation
 
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -105,6 +106,9 @@ fun MainScreen() {
 
     // Chỉ hiển thị lần đầu sau khi cài app: WelcomeScreen (lướt nhanh) -> 3 hình Onboarding có Next -> Trang chủ
     if (!hasSeenOnboarding) {
+        BackHandler(enabled = onboardingSubStep == 1) {
+            onboardingSubStep = 0
+        }
         if (onboardingSubStep == 0) {
             WelcomeScreen(
                 onContinue = { onboardingSubStep = 1 }
@@ -121,11 +125,24 @@ fun MainScreen() {
     }
 
     val sessionState by UserSessionManager.sessionState.collectAsState()
-    var previewCustomerStorefront by remember { mutableStateOf(false) }
+    var previewCustomerStorefront by rememberSaveable { mutableStateOf(false) }
 
-    // Khi đổi tài khoản hoặc đăng xuất thì reset chế độ xem cửa hàng
-    LaunchedEffect(sessionState) {
-        previewCustomerStorefront = false
+    val sessionIdentityKey = when (val st = sessionState) {
+        is AppAuthSessionState.Authenticated -> "${st.user.userId}:${st.user.role.uppercase()}"
+        is AppAuthSessionState.Guest -> "GUEST"
+        is AppAuthSessionState.Checking -> "CHECKING"
+    }
+
+    var lastSessionIdentityKey by rememberSaveable { mutableStateOf(sessionIdentityKey) }
+
+    // Khi đổi tài khoản, đổi vai trò hoặc đăng xuất thì reset chế độ xem cửa hàng
+    LaunchedEffect(sessionIdentityKey) {
+        if (sessionIdentityKey != "CHECKING" && sessionIdentityKey != lastSessionIdentityKey) {
+            previewCustomerStorefront = false
+            lastSessionIdentityKey = sessionIdentityKey
+        } else if (lastSessionIdentityKey == "CHECKING" && sessionIdentityKey != "CHECKING") {
+            lastSessionIdentityKey = sessionIdentityKey
+        }
     }
 
     // Phân luồng theo sơ đồ AuthState -> Guest / Authenticated -> Check Role (CUSTOMER / ADMIN / SUPPORT)
@@ -136,7 +153,10 @@ fun MainScreen() {
                 AdminDashboardScreen(
                     user = authState.user,
                     onSwitchToCustomerView = { previewCustomerStorefront = true },
-                    onLogoutClick = { UserSessionManager.signOut() }
+                    onLogoutClick = {
+                        previewCustomerStorefront = false
+                        UserSessionManager.signOut()
+                    }
                 )
                 return
             }
@@ -144,7 +164,10 @@ fun MainScreen() {
                 SupportDashboardScreen(
                     user = authState.user,
                     onSwitchToCustomerView = { previewCustomerStorefront = true },
-                    onLogoutClick = { UserSessionManager.signOut() }
+                    onLogoutClick = {
+                        previewCustomerStorefront = false
+                        UserSessionManager.signOut()
+                    }
                 )
                 return
             }
@@ -157,6 +180,16 @@ fun MainScreen() {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+
+    val currentRole = (sessionState as? AppAuthSessionState.Authenticated)?.user?.role?.uppercase() ?: ""
+    val isStaffOrAdminPreview = previewCustomerStorefront && currentRole in setOf("ADMIN", "SUPPORT")
+
+    // Khi Admin / Support đang ở Chế độ xem cửa hàng: ấn nút Back hệ thống ở trang gốc sẽ quay về Dashboard thay vì thoát ra màn hình chính điện thoại
+    BackHandler(enabled = isStaffOrAdminPreview) {
+        if (!navController.popBackStack()) {
+            previewCustomerStorefront = false
+        }
+    }
 
     // Lắng nghe sự kiện bấm Thông báo màn hình (FCM Deep-Link) cho tác nhân USER (Khách hàng)
     val pendingPushNav by PushNavigationBus.pendingNavigation.collectAsState()
@@ -183,8 +216,6 @@ fun MainScreen() {
         Screen.Profile.route
     )
 
-    val currentRole = (sessionState as? AppAuthSessionState.Authenticated)?.user?.role?.uppercase() ?: ""
-    val isStaffOrAdminPreview = previewCustomerStorefront && currentRole in setOf("ADMIN", "SUPPORT")
     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Scaffold(

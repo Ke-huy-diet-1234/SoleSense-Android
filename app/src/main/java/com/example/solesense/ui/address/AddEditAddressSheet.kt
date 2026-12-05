@@ -1,9 +1,13 @@
 package com.example.solesense.ui.address
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -13,14 +17,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.solesense.model.user.Address
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AddEditAddressSheet(
     isVisible: Boolean,
@@ -86,19 +96,27 @@ fun AddEditAddressSheet(
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scrollState = rememberScrollState()
+    val focusManager = LocalFocusManager.current
+    val uiScope = rememberCoroutineScope()
+    val provinceBringIntoView = remember { BringIntoViewRequester() }
+    val streetBringIntoView = remember { BringIntoViewRequester() }
+    val nameBringIntoView = remember { BringIntoViewRequester() }
+    val phoneBringIntoView = remember { BringIntoViewRequester() }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = Color.White,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = null
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             // Header
@@ -152,8 +170,20 @@ fun AddEditAddressSheet(
                 label = { Text("Tỉnh/Thành phố và Phường xã") },
                 placeholder = { Text("VD: Xã Đông Anh, Thành phố Hà Nội") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(provinceBringIntoView)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            uiScope.launch {
+                                delay(180)
+                                provinceBringIntoView.bringIntoView()
+                            }
+                        }
+                    }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -166,8 +196,20 @@ fun AddEditAddressSheet(
                 },
                 label = { Text("Tên đường, Tòa nhà, Số nhà") },
                 placeholder = { Text("VD: Số nhà 83, Thôn Lại Đà") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(streetBringIntoView)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            uiScope.launch {
+                                delay(180)
+                                streetBringIntoView.bringIntoView()
+                            }
+                        }
+                    }
             )
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -193,8 +235,20 @@ fun AddEditAddressSheet(
                 label = { Text("Họ và tên") },
                 placeholder = { Text("Nhập họ và tên người nhận") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(nameBringIntoView)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            uiScope.launch {
+                                delay(180)
+                                nameBringIntoView.bringIntoView()
+                            }
+                        }
+                    }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -208,9 +262,23 @@ fun AddEditAddressSheet(
                 label = { Text("Số điện thoại") },
                 placeholder = { Text("Nhập số điện thoại liên hệ") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(phoneBringIntoView)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            uiScope.launch {
+                                delay(180)
+                                phoneBringIntoView.bringIntoView()
+                            }
+                        }
+                    }
             )
 
             Spacer(modifier = Modifier.height(16.dp))

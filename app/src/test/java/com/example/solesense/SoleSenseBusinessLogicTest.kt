@@ -5,11 +5,14 @@ import com.example.solesense.model.catalog.ProductBadge
 import com.example.solesense.model.order.OrderItem
 import com.example.solesense.model.order.Voucher
 import com.example.solesense.model.support.Notification
+import com.example.solesense.model.support.NotificationCampaign
 import com.example.solesense.model.user.Address
 import com.example.solesense.push.FcmTokenManager
 import com.example.solesense.push.PushNotificationHelper
 import com.example.solesense.repository.VoucherScopeRules
 import com.example.solesense.ui.checkout.CheckoutSessionHolder
+import com.example.solesense.utils.CampaignEligibilityRules
+import com.example.solesense.utils.DatabaseSeeder
 import com.example.solesense.utils.removeVietnameseAccents
 import com.example.solesense.utils.toProductModel
 import com.google.firebase.Timestamp
@@ -377,5 +380,153 @@ class SoleSenseBusinessLogicTest {
         assertEquals(50_000.0, freeShip50k.calculateDiscountAmount(1_000_000.0, shippingFee = 60_000.0), 0.01)
         // Phí ship 0đ -> giảm 0đ
         assertEquals(0.0, freeShip50k.calculateDiscountAmount(1_000_000.0, shippingFee = 0.0), 0.01)
+    }
+
+    // =========================================================================
+    // 5. KIỂM THỬ TOÀN VẸN DANH MỤC 48 MẪU GIÀY SEEDER
+    // =========================================================================
+
+    @Test
+    fun richCatalogSeeder_hasAll48ShoesAcrossAll7BrandsAnd4CategoriesWithValidTotals() {
+        val now = Timestamp(Date())
+        val entries = DatabaseSeeder.buildRichCatalogEntries(now)
+
+        assertEquals(DatabaseSeeder.EXPECTED_CATALOG_COUNT, entries.size)
+        assertEquals(48, entries.size)
+
+        val productIds = entries.map { it.first.productId }
+        assertEquals("productId không được trùng lặp", productIds.size, productIds.distinct().size)
+
+        val officialBrands = setOf("nike", "adidas", "asics", "newbalance", "converse", "puma", "reebok")
+        val officialCategories = setOf("running", "lifestyle", "basketball", "training")
+
+        assertEquals(officialBrands, entries.map { it.first.brandId }.toSet())
+        assertEquals(officialCategories, entries.map { it.first.categoryId }.toSet())
+
+        val allVariantIds = mutableSetOf<String>()
+        val allSkus = mutableSetOf<String>()
+        entries.forEach { (product, variants) ->
+            assertTrue("${product.productId} phải có biến thể", variants.isNotEmpty())
+            assertTrue("${product.productId} phải có ít nhất 1 ảnh https", product.imageUrls.isNotEmpty() && product.imageUrls.all { it.startsWith("https://") })
+            val effectivePrice = product.salePrice ?: product.basePrice
+            assertTrue("${product.productId} giá bán phải <= 7.000.000đ (trần Explore)", effectivePrice in 500_000.0..7_000_000.0)
+            assertEquals("totalStockQuantity của ${product.productId} phải khớp tổng variant.stock", variants.sumOf { it.stock }, product.totalStockQuantity)
+
+            variants.forEach { v ->
+                assertTrue("variantId trùng: ${v.variantId}", allVariantIds.add(v.variantId))
+                assertTrue("sku trùng: ${v.sku}", allSkus.add(v.sku))
+                assertTrue("Ảnh variant phải hợp lệ https", v.imageUrls.isNotEmpty() && v.imageUrls.all { it.startsWith("https://") })
+            }
+
+            // Kiểm tra ProductMapper searchKeywords hỗ trợ tìm kiếm không dấu
+            val uiModel = product.toProductModel()
+            assertTrue(uiModel.searchKeywords.contains(product.brandId))
+        }
+    }
+
+    // =========================================================================
+    // 6. KIỂM THỬ QUY TẮC CHIẾN DỊCH THÔNG BÁO (KHÔNG GỬI TIN CŨ CHO KHÁCH MỚI & XÓA CHIẾN DỊCH)
+    // =========================================================================
+
+    @Test
+    fun campaignEligibility_blocksOldCampaignsSentBeforeUserRegistration_andFiltersNewCustomerTarget() {
+        val campaignSentAt = 1_700_000_000_000L
+        val olderUserRegisteredAt = campaignSentAt - 86_400_000L // Đăng ký TRƯỚC chiến dịch 1 ngày
+        val newerUserRegisteredAt = campaignSentAt + 60_000L     // Đăng ký SAU chiến dịch 1 phút
+
+        // 1. Tài khoản mới đăng ký SAU khi chiến dịch đã phát hành -> KHÔNG nhận cả ALL lẫn NEW_CUSTOMER cũ
+        assertFalse(
+            CampaignEligibilityRules.isCampaignEligibleForUser(
+                status = "SENT",
+                targetType = "ALL",
+                campaignTimeMillis = campaignSentAt,
+                userCreatedAtMillis = newerUserRegisteredAt,
+                isNewCustomer = true
+            )
+        )
+        assertFalse(
+            CampaignEligibilityRules.isCampaignEligibleForUser(
+                status = "SENT",
+                targetType = "NEW_CUSTOMER",
+                campaignTimeMillis = campaignSentAt,
+                userCreatedAtMillis = newerUserRegisteredAt,
+                isNewCustomer = true
+            )
+        )
+
+        // 2. Tài khoản đăng ký TRƯỚC chiến dịch: ALL nhận bình thường; NEW_CUSTOMER chỉ nhận khi chưa có đơn
+        assertTrue(
+            CampaignEligibilityRules.isCampaignEligibleForUser(
+                status = "SENT",
+                targetType = "ALL",
+                campaignTimeMillis = campaignSentAt,
+                userCreatedAtMillis = olderUserRegisteredAt,
+                isNewCustomer = false
+            )
+        )
+        assertTrue(
+            CampaignEligibilityRules.isCampaignEligibleForUser(
+                status = "SENT",
+                targetType = "NEW_CUSTOMER",
+                campaignTimeMillis = campaignSentAt,
+                userCreatedAtMillis = olderUserRegisteredAt,
+                isNewCustomer = true
+            )
+        )
+        assertFalse(
+            CampaignEligibilityRules.isCampaignEligibleForUser(
+                status = "SENT",
+                targetType = "NEW_CUSTOMER",
+                campaignTimeMillis = campaignSentAt,
+                userCreatedAtMillis = olderUserRegisteredAt,
+                isNewCustomer = false
+            )
+        )
+    }
+
+    @Test
+    fun campaignEligibility_hidesDeletedCampaignsImmediately_whilePreservingOrderNotifications() {
+        val userRegisteredAt = 1_700_000_000_000L
+        val activeCamp = NotificationCampaign(
+            campaignId = "camp_active",
+            status = "SENT",
+            targetType = "ALL",
+            createdAt = Timestamp(Date(userRegisteredAt + 10_000L)),
+            sentAt = Timestamp(Date(userRegisteredAt + 10_000L))
+        )
+        val activeMap = mapOf("camp_active" to activeCamp)
+
+        // Thông báo đơn hàng thông thường luôn giữ lại
+        assertTrue(
+            CampaignEligibilityRules.shouldKeepSyncedCampaignNotification(
+                category = "ORDER_STATUS",
+                referenceId = "order_123",
+                activeSentCampaignsById = activeMap,
+                userCreatedAtMillis = userRegisteredAt,
+                isNewCustomer = false
+            )
+        )
+
+        // Chiến dịch còn tồn tại và hợp lệ -> giữ lại
+        assertTrue(
+            CampaignEligibilityRules.shouldKeepSyncedCampaignNotification(
+                category = "CAMPAIGN",
+                referenceId = "camp_active",
+                activeSentCampaignsById = activeMap,
+                userCreatedAtMillis = userRegisteredAt,
+                isNewCustomer = false
+            )
+        )
+
+        // Chiến dịch đã bị Admin xóa (không có trong activeMap) -> tự động ẩn ngay
+        assertFalse(
+            CampaignEligibilityRules.shouldKeepSyncedCampaignNotification(
+                category = "CAMPAIGN",
+                referenceId = "camp_deleted_by_admin",
+                activeSentCampaignsById = activeMap,
+                userCreatedAtMillis = userRegisteredAt,
+                isNewCustomer = true
+            )
+        )
     }
 }

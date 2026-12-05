@@ -5,6 +5,7 @@ import com.example.solesense.model.support.Notification
 import com.example.solesense.model.support.NotificationCampaign
 import com.example.solesense.push.FcmTokenManager
 import com.example.solesense.push.PushDispatchClient
+import com.example.solesense.utils.CampaignEligibilityRules
 import com.example.solesense.utils.UserSessionManager
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -88,27 +89,84 @@ class NotificationRepository {
                     .await()
             } catch (_: Exception) { null }
 
-            campaignsSnap?.documents?.forEach { cDoc ->
-                val camp = cDoc.toObject(NotificationCampaign::class.java)?.copy(campaignId = cDoc.id) ?: return@forEach
-                val notifId = "camp_${userId}_${camp.campaignId}"
-                if (list.none { it.notificationId == notifId }) {
-                    val campaignNotif = Notification(
-                        notificationId = notifId,
-                        userId = userId,
-                        title = camp.title,
-                        content = camp.content,
-                        type = camp.type,
-                        category = "CAMPAIGN",
-                        referenceId = camp.campaignId,
-                        referenceType = camp.type,
-                        imageUrl = camp.imageUrl,
-                        isRead = false,
-                        createdAt = camp.sentAt ?: camp.createdAt
-                    )
+            if (campaignsSnap != null) {
+                val activeCampaigns = campaignsSnap.documents.mapNotNull { cDoc ->
+                    cDoc.toObject(NotificationCampaign::class.java)?.copy(campaignId = cDoc.id)
+                }
+                val activeCampaignMap = activeCampaigns.associateBy { it.campaignId }
+
+                // Lấy mốc thời gian tạo tài khoản thực tế để không gửi hồi tố chiến dịch cũ cho tài khoản mới đăng ký
+                val userCreatedAtMillis: Long? = try {
+                    db.collection("users").document(userId).get().await()
+                        .getTimestamp("createdAt")?.toDate()?.time
+                        ?: auth.currentUser?.takeIf { it.uid == userId }?.metadata?.creationTimestamp
+                } catch (_: Exception) {
+                    auth.currentUser?.takeIf { it.uid == userId }?.metadata?.creationTimestamp
+                }
+
+                // Kiểm tra khách mới (chưa có đơn hàng hợp lệ) nếu có chiến dịch nhắm riêng NEW_CUSTOMER
+                val hasNewCustomerCampaign = activeCampaigns.any {
+                    it.targetType.equals("NEW_CUSTOMER", ignoreCase = true)
+                } || list.any { it.category.equals("CAMPAIGN", ignoreCase = true) }
+
+                val isNewCustomer = if (hasNewCustomerCampaign) {
                     try {
-                        db.collection("notifications").document(notifId).set(campaignNotif).await()
-                    } catch (_: Exception) {}
-                    list.add(campaignNotif)
+                        val ordersSnap = db.collection("orders")
+                            .whereEqualTo("userId", userId)
+                            .get()
+                            .await()
+                        ordersSnap.documents.none { doc ->
+                            (doc.getString("orderStatus") ?: "").uppercase() != "CANCELLED"
+                        }
+                    } catch (_: Exception) {
+                        false
+                    }
+                } else {
+                    true
+                }
+
+                // Lọc bỏ ngay các thông báo chiến dịch đã bị Admin xóa hoặc phát hành trước khi khách đăng ký
+                list = list.filter { notif ->
+                    CampaignEligibilityRules.shouldKeepSyncedCampaignNotification(
+                        category = notif.category,
+                        referenceId = notif.referenceId,
+                        activeSentCampaignsById = activeCampaignMap,
+                        userCreatedAtMillis = userCreatedAtMillis,
+                        isNewCustomer = isNewCustomer
+                    )
+                }.toMutableList()
+
+                activeCampaigns.forEach { camp ->
+                    val campTimeMillis = (camp.sentAt ?: camp.createdAt).toDate().time
+                    val isEligible = CampaignEligibilityRules.isCampaignEligibleForUser(
+                        status = camp.status,
+                        targetType = camp.targetType,
+                        campaignTimeMillis = campTimeMillis,
+                        userCreatedAtMillis = userCreatedAtMillis,
+                        isNewCustomer = isNewCustomer
+                    )
+                    if (!isEligible) return@forEach
+
+                    val notifId = "camp_${userId}_${camp.campaignId}"
+                    if (list.none { it.notificationId == notifId }) {
+                        val campaignNotif = Notification(
+                            notificationId = notifId,
+                            userId = userId,
+                            title = camp.title,
+                            content = camp.content,
+                            type = camp.type,
+                            category = "CAMPAIGN",
+                            referenceId = camp.campaignId,
+                            referenceType = camp.type,
+                            imageUrl = camp.imageUrl,
+                            isRead = false,
+                            createdAt = camp.sentAt ?: camp.createdAt
+                        )
+                        try {
+                            db.collection("notifications").document(notifId).set(campaignNotif).await()
+                        } catch (_: Exception) {}
+                        list.add(campaignNotif)
+                    }
                 }
             }
 
@@ -1291,18 +1349,87 @@ class NotificationRepository {
             )
             docRef.set(campaign).await()
 
-            // Đẩy Thông báo màn hình (FCM) tới toàn bộ khách hàng đã đăng ký Topic `all_customers`
-            PushDispatchClient.pushToTopic(
-                topic = FcmTokenManager.TOPIC_ALL_CUSTOMERS,
-                title = campaign.title,
-                body = campaign.content,
-                type = campaign.type,
-                targetRole = "CUSTOMER",
-                referenceId = campaign.campaignId,
-                notificationId = "camp_${campaign.campaignId}"
-            )
+            // Đẩy thông báo màn hình (FCM) đúng nhóm đối tượng
+            if (targetType.equals("NEW_CUSTOMER", ignoreCase = true)) {
+                try {
+                    val usersSnap = db.collection("users")
+                        .whereEqualTo("role", "CUSTOMER")
+                        .get()
+                        .await()
+                    val ordersSnap = db.collection("orders").get().await()
+                    val customersWithActiveOrders = ordersSnap.documents
+                        .filter { (it.getString("orderStatus") ?: "").uppercase() != "CANCELLED" }
+                        .mapNotNull { it.getString("userId")?.takeIf { uid -> uid.isNotBlank() } }
+                        .toSet()
+
+                    usersSnap.documents
+                        .filter { (it.getString("status") ?: "ACTIVE").uppercase() != "BLOCKED" }
+                        .map { it.id }
+                        .filter { uid -> uid !in customersWithActiveOrders }
+                        .forEach { targetUid ->
+                            PushDispatchClient.pushToUser(
+                                targetUserId = targetUid,
+                                title = campaign.title,
+                                body = campaign.content,
+                                type = campaign.type,
+                                targetRole = "CUSTOMER",
+                                referenceId = campaign.campaignId,
+                                notificationId = "camp_${targetUid}_${campaign.campaignId}"
+                            )
+                        }
+                } catch (_: Exception) {}
+            } else {
+                PushDispatchClient.pushToTopic(
+                    topic = FcmTokenManager.TOPIC_ALL_CUSTOMERS,
+                    title = campaign.title,
+                    body = campaign.content,
+                    type = campaign.type,
+                    targetRole = "CUSTOMER",
+                    referenceId = campaign.campaignId,
+                    notificationId = "camp_${campaign.campaignId}"
+                )
+            }
 
             Result.success(campaign)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Admin xóa một chiến dịch thông báo đã phát hành:
+     * 1. Xóa khỏi `notification_campaigns/{campaignId}` để ngừng gửi cho khách hàng mới/tài khoản chưa nhận.
+     * 2. Xóa các bản ghi `notifications` đã đồng bộ của chiến dịch này (cần firestore.rules `allow delete: if isAdmin()`).
+     */
+    suspend fun deleteCampaign(campaignId: String): Result<Int> {
+        if (campaignId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Mã chiến dịch không hợp lệ"))
+        }
+        return try {
+            db.collection("notification_campaigns").document(campaignId).delete().await()
+
+            var deletedInboxCount = 0
+            try {
+                val linkedSnap = db.collection("notifications")
+                    .whereEqualTo("referenceId", campaignId)
+                    .get()
+                    .await()
+                val targetDocs = linkedSnap.documents.filter { doc ->
+                    val cat = doc.getString("category") ?: ""
+                    cat.equals("CAMPAIGN", ignoreCase = true) || doc.id.startsWith("camp_")
+                }
+                targetDocs.chunked(400).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                    deletedInboxCount += chunk.size
+                }
+            } catch (_: Exception) {
+                // Kể cả khi Firestore Rules chưa publish `allow delete` trên `notifications`,
+                // việc xóa `notification_campaigns/{campaignId}` ở bước 1 vẫn khiến client tự ẩn chiến dịch này.
+            }
+
+            Result.success(deletedInboxCount)
         } catch (e: Exception) {
             Result.failure(e)
         }

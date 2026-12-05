@@ -1,6 +1,7 @@
 package com.example.solesense.ui.admin.order
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -260,6 +261,24 @@ fun AdminOrderManagementScreen(
     val numFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
 
+    // Đảm bảo nút Back hệ thống đóng ảnh phóng to / hộp thoại con trước, sau đó quay về Bảng điều khiển Admin
+    BackHandler {
+        when {
+            zoomingProofUrl != null -> zoomingProofUrl = null
+            orderPendingBankEscalation != null -> {
+                if (processingOrderId == null) orderPendingBankEscalation = null
+            }
+            orderPendingInvalidBank != null -> {
+                if (processingOrderId == null) orderPendingInvalidBank = null
+            }
+            orderPendingRefundConfirm != null -> orderPendingRefundConfirm = null
+            orderPendingAdminCancel != null -> orderPendingAdminCancel = null
+            orderPendingAdvance != null -> orderPendingAdvance = null
+            selectedOrderForDetail != null -> selectedOrderForDetail = null
+            else -> onBackClick()
+        }
+    }
+
     fun triggerBankReminder(order: Order) {
         scope.launch {
             processingOrderId = order.orderId
@@ -444,11 +463,11 @@ fun AdminOrderManagementScreen(
                         val isBusy = processingOrderId == order.orderId
 
                         val nextStatusPair = when {
-                            isQrUnpaid || stUpper == "AWAITING_PAYMENT" -> "CONFIRMED" to "Duyệt VietQR & xác nhận"
+                            isQrUnpaid || stUpper == "AWAITING_PAYMENT" -> "CONFIRMED" to "Duyệt VietQR"
                             stUpper == "PENDING" -> "CONFIRMED" to "Xác nhận đơn"
                             stUpper == "CONFIRMED" -> "PACKING" to "Đóng gói"
                             stUpper == "PACKING" -> "SHIPPING" to "Giao vận chuyển"
-                            stUpper in setOf("SHIPPING", "IN_DELIVERY") -> "DELIVERED" to "Xác nhận đã giao"
+                            stUpper in setOf("SHIPPING", "IN_DELIVERY") -> "DELIVERED" to "Đã giao hàng"
                             else -> null
                         }
 
@@ -597,21 +616,26 @@ fun AdminOrderManagementScreen(
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "${numFormat.format(order.totalAmount.toLong())} ₫",
+                                        text = "${numFormat.format(order.totalAmount.toLong())}\u00A0₫",
                                         fontWeight = FontWeight.ExtraBold,
                                         color = Color(0xFFE53935),
                                         fontSize = 15.sp,
                                         maxLines = 1,
-                                        softWrap = false
+                                        softWrap = false,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    ) {
                                         if (canCancel) {
                                             OutlinedButton(
                                                 onClick = { orderPendingAdminCancel = order to items },
@@ -620,7 +644,7 @@ fun AdminOrderManagementScreen(
                                                 border = BorderStroke(1.dp, Color(0xFFDC2626)),
                                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                                modifier = Modifier.height(34.dp)
+                                                modifier = Modifier.heightIn(min = 34.dp)
                                             ) {
                                                 Text(
                                                     text = "Hủy đơn",
@@ -641,14 +665,15 @@ fun AdminOrderManagementScreen(
                                                 shape = RoundedCornerShape(16.dp),
                                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                                modifier = Modifier.height(34.dp)
+                                                modifier = Modifier.heightIn(min = 34.dp)
                                             ) {
                                                 Text(
                                                     text = if (isBusy) "Đang xử lý..." else nextStatusPair.second,
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
-                                                    softWrap = false
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
@@ -1092,11 +1117,14 @@ fun AdminOrderManagementScreen(
                         }
                     },
                     enabled = cancelReasonInput.isNotBlank() && confirmedPaidRefundObligation,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
                 ) {
                     Text(
-                        text = if (isPaidOrder) "Xác nhận hủy & chờ hoàn tiền" else "Xác nhận hủy đơn",
-                        fontWeight = FontWeight.Bold
+                        text = if (isPaidOrder) "Hủy & chờ hoàn tiền" else "Xác nhận hủy đơn",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             },
@@ -1224,11 +1252,14 @@ fun AdminOrderManagementScreen(
                             }
                         },
                         enabled = !isSubmittingRefund,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
                     ) {
                         Text(
                             text = if (isSubmittingRefund) "Đang lưu..." else "Đồng ý & gửi biên lai",
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 },
@@ -1452,9 +1483,15 @@ fun AdminOrderManagementScreen(
                         }
                     },
                     enabled = !isBusy && reasonInput.trim().isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
                 ) {
-                    Text("Xác nhận gửi & mở khóa", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Xác nhận gửi & mở khóa",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             },
             dismissButton = {
@@ -1699,16 +1736,18 @@ private fun CancelledOrderRefundPanel(
                         enabled = !isBusy,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(36.dp)
+                            .heightIn(min = 36.dp)
                     ) {
                         Text(
                             text = "Cập nhật biên lai bổ sung",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     OutlinedButton(
@@ -1717,16 +1756,18 @@ private fun CancelledOrderRefundPanel(
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, Color(0xFFDC2626)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(35.dp)
+                            .heightIn(min = 35.dp)
                     ) {
                         Text(
                             text = "Mở khóa cho khách sửa STK",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1758,7 +1799,7 @@ private fun CancelledOrderRefundPanel(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "Cần hoàn trả: ${numFormat.format(refundAmt)} ₫",
+                            text = "Cần hoàn trả: ${numFormat.format(refundAmt)}\u00A0₫",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.5.sp,
                             color = Color(0xFFC2410C)
@@ -1773,26 +1814,24 @@ private fun CancelledOrderRefundPanel(
                 }
 
                 if (isAdmin) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onOpenRefundDialog,
                             enabled = !isBusy,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .weight(1.35f)
-                                .height(36.dp)
+                                .fillMaxWidth()
+                                .heightIn(min = 36.dp)
                         ) {
                             Text(
                                 text = "Chuyển khoản & đính biên lai",
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -1802,14 +1841,14 @@ private fun CancelledOrderRefundPanel(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color(0xFFDC2626)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .weight(0.85f)
-                                .height(36.dp)
+                                .fillMaxWidth()
+                                .heightIn(min = 35.dp)
                         ) {
                             Text(
                                 text = "Báo sai STK",
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false
@@ -1844,7 +1883,7 @@ private fun MissingOrderBankGateActions(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Cần hoàn trả: $refundAmtFormatted ₫",
+                    text = "Cần hoàn trả: $refundAmtFormatted\u00A0₫",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 12.5.sp,
                     color = Color(0xFFC2410C)
@@ -1869,16 +1908,18 @@ private fun MissingOrderBankGateActions(
             onClick = {},
             enabled = false,
             shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(35.dp)
+                .heightIn(min = 35.dp)
         ) {
             Text(
-                text = "🔒 Hoàn tiền đã khóa (chờ khách bổ sung STK)",
+                text = "🔒 Đã khóa hoàn tiền (chờ khách nhập STK)",
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -1893,9 +1934,10 @@ private fun MissingOrderBankGateActions(
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = if (canRemindBank) Color(0xFFC2410C) else Color(0xFF9CA3AF)
             ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(35.dp)
+                .heightIn(min = 35.dp)
         ) {
             Text(
                 text = if (canRemindBank) {
@@ -1906,7 +1948,8 @@ private fun MissingOrderBankGateActions(
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -1916,16 +1959,18 @@ private fun MissingOrderBankGateActions(
                 enabled = !isBusy,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(35.dp)
+                    .heightIn(min = 35.dp)
             ) {
                 Text(
                     text = "Tạo phiếu CSKH ưu tiên cao",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

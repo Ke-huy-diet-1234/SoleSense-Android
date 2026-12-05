@@ -3,6 +3,7 @@ package com.example.solesense.ui.profile
 import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,10 +11,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,11 +34,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +55,7 @@ import com.example.solesense.utils.UserSessionManager
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.util.Calendar
@@ -58,7 +67,7 @@ import java.util.Locale
  * - Chỉ chọn Avatar từ 8 tài nguyên có sẵn trên GitHub -> lưu URL trực tiếp lên Firebase Firestore
  * - Lưu thông tin cá nhân & tự động tạo Địa chỉ nhận hàng mặc định
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SetupProfileScreen(
     isInitialOnboardingSetup: Boolean = false,
@@ -140,6 +149,7 @@ fun SetupProfileScreen(
 
     Scaffold(
         containerColor = Color.White,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Surface(color = Color.White) {
                 Row(
@@ -181,7 +191,7 @@ fun SetupProfileScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                         .padding(horizontal = 24.dp, vertical = 16.dp)
                 ) {
                     Button(
@@ -534,6 +544,7 @@ fun SetupProfileScreen(
                     value = addressDetail,
                     onValueChange = { addressDetail = it },
                     placeholder = "Số nhà, tên đường, thôn/xóm...",
+                    imeAction = ImeAction.Done,
                     trailingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.LocationOn,
@@ -653,6 +664,7 @@ fun SetupProfileScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProfileGrayInputBox(
     value: String,
@@ -660,13 +672,19 @@ private fun ProfileGrayInputBox(
     placeholder: String,
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Next,
     leadingContent: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null
 ) {
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val uiScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(54.dp)
+            .bringIntoViewRequester(bringIntoViewRequester)
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xFFF6F7FB))
             .padding(horizontal = 18.dp),
@@ -697,13 +715,29 @@ private fun ProfileGrayInputBox(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = keyboardType,
+                        imeAction = imeAction
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        onDone = { focusManager.clearFocus() }
+                    ),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = Color(0xFF111827),
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Medium
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                uiScope.launch {
+                                    delay(180)
+                                    bringIntoViewRequester.bringIntoView()
+                                }
+                            }
+                        }
                 )
             }
 

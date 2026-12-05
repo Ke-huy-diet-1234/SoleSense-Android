@@ -1,7 +1,6 @@
 package com.example.solesense.ui.auth
 
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,10 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.solesense.BuildConfig
 import com.example.solesense.R
 import com.example.solesense.model.user.User
-import com.example.solesense.utils.UserSessionManager
 import com.example.solesense.viewmodel.AuthState
 import com.example.solesense.viewmodel.AuthViewModel
 
@@ -218,96 +215,6 @@ fun EmailLoginScreen(
                         fontSize = 16.sp
                     )
                 )
-            }
-        }
-
-        if (BuildConfig.DEBUG) {
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Hỗ trợ chọn nhanh vai trò để kiểm thử luồng Phân quyền ở bản Debug (chặn hoàn toàn trên Release)
-            HorizontalDivider(color = Color(0xFFEEEEEE))
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = "Đăng nhập nhanh theo vai trò (Kiểm thử Phân quyền)",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = Color(0xFF757575),
-                    fontWeight = FontWeight.SemiBold
-                )
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val demoCustomer = User(
-                            userId = "mmZhfijntCf7BW2U0pf9VQbm4Xi1",
-                            fullName = "Vương Khắc Hoàn",
-                            email = "customer@solesense.com",
-                            phone = "0987654321",
-                            role = "CUSTOMER",
-                            status = "ACTIVE",
-                            isVerified = true
-                        )
-                        UserSessionManager.onLoginSuccess(demoCustomer)
-                        Toast.makeText(context, "Đã đăng nhập với vai trò CUSTOMER", Toast.LENGTH_SHORT).show()
-                        onLoginSuccess(demoCustomer)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFFE0E0E0)),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Customer", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A1A1A))
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val demoAdmin = User(
-                            userId = "mmZhfijntCf7BW2U0pf9VQbm4Xi1",
-                            fullName = "Quản trị viên",
-                            email = "admin@solesense.com",
-                            role = "ADMIN",
-                            status = "ACTIVE",
-                            isVerified = true
-                        )
-                        UserSessionManager.onLoginSuccess(demoAdmin)
-                        Toast.makeText(context, "Đã đăng nhập với vai trò ADMIN", Toast.LENGTH_SHORT).show()
-                        onLoginSuccess(demoAdmin)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFFE53935)),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Admin", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE53935))
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val demoSupport = User(
-                            userId = "support_staff_01",
-                            fullName = "Nhân viên Hỗ trợ",
-                            email = "support@solesense.com",
-                            role = "SUPPORT",
-                            status = "ACTIVE",
-                            isVerified = true
-                        )
-                        UserSessionManager.onLoginSuccess(demoSupport)
-                        Toast.makeText(context, "Đã đăng nhập với vai trò SUPPORT", Toast.LENGTH_SHORT).show()
-                        onLoginSuccess(demoSupport)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFF1E88E5)),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Support", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E88E5))
-                }
             }
         }
 

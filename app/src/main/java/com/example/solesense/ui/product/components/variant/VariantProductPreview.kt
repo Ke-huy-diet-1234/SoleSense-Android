@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,7 +22,6 @@ import coil.compose.AsyncImage
 import java.text.NumberFormat
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VariantProductPreview(
     imageUrl: String?,
@@ -32,8 +32,8 @@ fun VariantProductPreview(
     stockCount: Int?,
     modifier: Modifier = Modifier
 ) {
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("vi-VN"))
-    fun formatVnd(amount: Double): String = currencyFormatter.format(amount).replace(' ', '\u00A0')
+    val numberFormatter = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
+    fun formatVnd(amount: Double): String = "${numberFormatter.format(amount.toLong())}\u00A0₫"
 
     val isPriceRange = displayMinPrice != null && displayMaxPrice != null
     val priceString = if (displayMinPrice != null && displayMaxPrice != null) {
@@ -74,22 +74,19 @@ fun VariantProductPreview(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center
         ) {
-            // Cụm giá (dùng FlowRow + NBSP để ký hiệu ₫ không bao giờ bị rớt dòng tách khỏi số)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
+            // Cụm giá (đặt giá gốc gạch ngang ở dòng riêng bên dưới + NBSP để không bao giờ rớt ký hiệu ₫)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = priceString,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFE53935),
-                        fontSize = if (isPriceRange) 18.sp else 20.sp
+                        fontSize = if (isPriceRange) 18.sp else 20.sp,
+                        lineHeight = if (isPriceRange) 23.sp else 25.sp
                     ),
                     maxLines = if (isPriceRange) 2 else 1,
                     softWrap = isPriceRange,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.CenterVertically)
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 if (displayOriginalPrice != null && displayOriginalPrice > displayPrice) {
@@ -97,11 +94,13 @@ fun VariantProductPreview(
                         text = formatVnd(displayOriginalPrice),
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = Color.Gray,
-                            textDecoration = TextDecoration.LineThrough
+                            textDecoration = TextDecoration.LineThrough,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp
                         ),
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.align(Alignment.CenterVertically)
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

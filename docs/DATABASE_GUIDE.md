@@ -1,7 +1,7 @@
 # TÀI LIỆU GIẢI THÍCH CHI TIẾT CƠ SỞ DỮ LIỆU SOLESENSE (`DATABASE_GUIDE.md`)
 
 - **Hệ thống:** Ứng dụng Thương mại Điện tử Giày Thể thao & Tư vấn AI — **SoleSense**
-- **Phiên bản Schema chuẩn (SSOT):** `SSOT v1.0 (R3 Locked)` — Đồng nhất 100% với `Database.docx` (Chương 1–4) và `d:\SoleSense\firestore.rules` (666 dòng sau bản vá bảo mật A1)
+- **Phiên bản Schema chuẩn (SSOT):** `SSOT v1.1` — Đồng nhất 100% với `Database.docx` (Chương 1–4) và `d:\SoleSense\firestore.rules` (667 dòng sau bản vá bảo mật A1 và bổ sung quyền xóa thông báo chiến dịch của Admin)
 - **Dự án Firebase:** `sneakerai-b4f26` (Cloud Firestore NoSQL + Firebase Auth + Firebase AI Logic + FCM)
 - **CSDL Cục bộ Android:** SQLite `solesense_search_history.db` (v1) + `SharedPreferences("solesense_prefs")`
 - **Lưu trữ Đa phương tiện:** Cloudinary (`cloud_name = hbxjrmsz`, `upload_preset = solesense_unsigned`)
@@ -24,12 +24,12 @@ Thay vì đẩy toàn bộ dữ liệu lên máy chủ đám mây hoặc lưu to
 
 1. **Tại sao dữ liệu nghiệp vụ chính đặt trên Cloud Firestore?**
    - **Đồng bộ thời gian thực (Real-time Sync):** Phục vụ các luồng sống còn như đếm ngược thanh toán VietQR 5 phút (`observePaymentStatus`), cập nhật trạng thái đơn hàng/đổi trả tức thì, phòng chat AI & CSKH 1–1 (`getChatFlow`, `getMessagesFlow`, `isStaffTyping`/`isUserTyping`), và **thu hồi phiên đăng nhập tức thì khi Admin khóa tài khoản** (`UserSessionManager.attachRealtimeUserListener` phát hiện `users/{uid}.status == "BLOCKED"`).
-   - **Giao dịch nguyên tử chống Race Condition (`runTransaction`):** Toàn bộ dự án sử dụng **23 khối `db.runTransaction`** (`21` trong `OrderRepository.kt` và `2` trong `ProductRepository.kt`) tuân thủ nguyên tắc **READ-before-WRITE** để bảo vệ tồn kho (`variants.stock`), hạn mức voucher (`usedCount + reservedCount <= usageLimit`), và tiếp nhận phiếu CSKH 1–1 (`staffAssignTicketTransaction`).
-   - **Offline Cache & Bảo mật tập trung:** SDK Firestore tự lưu cache phục vụ xem lại catalog/đơn hàng khi mạng chập chờn, kết hợp chặt chẽ với Firebase Authentication và `firestore.rules` (666 dòng) kiểm soát quyền theo từng vai trò (`Guest`, `CUSTOMER`, `SUPPORT`, `ADMIN`).
+   - **Giao dịch nguyên tử chống Race Condition (`runTransaction`):** Toàn bộ dự án sử dụng **25 khối `db.runTransaction`** (`22` trong `OrderRepository.kt`, `2` trong `ProductRepository.kt` và `1` trong `ChatRepository.kt` tại `staffAssignTicketTransaction`) tuân thủ nguyên tắc **READ-before-WRITE** để bảo vệ tồn kho (`variants.stock`), hạn mức voucher (`usedCount + reservedCount <= usageLimit`), và tiếp nhận phiếu CSKH 1–1.
+   - **Offline Cache & Bảo mật tập trung:** SDK Firestore tự lưu cache phục vụ xem lại catalog/đơn hàng khi mạng chập chờn, kết hợp chặt chẽ với Firebase Authentication và `firestore.rules` (667 dòng) kiểm soát quyền theo từng vai trò (`Guest`, `CUSTOMER`, `SUPPORT`, `ADMIN`).
 2. **Tại sao Lịch sử tìm kiếm tách riêng sang SQLite (`solesense_search_history.db`)?**
    - **Độ trễ 0ms & Trải nghiệm gõ phím mượt mà:** Mỗi lần người dùng chạm vào thanh tìm kiếm hoặc nhập từ khóa, ứng dụng đọc/cập nhật ngay `StateFlow<List<String>>` từ SQLite qua `SearchHistoryDatabase` (`@Synchronized`) mà không phải chờ RTT mạng.
    - **Tiết kiệm 100% Quota Firestore:** Nếu lưu mỗi lần tìm kiếm của hàng nghìn người dùng thành document trên Firestore, chi phí Read/Write sẽ tăng đột biến mà dữ liệu này chỉ mang tính tiện ích cá nhân trên từng thiết bị.
-   - **Khởi tạo sẵn từ khóa gợi ý & Cắt tỉa tự động:** `onCreate()` nạp sẵn 6 từ khóa giày phổ biến (`Nike Pegasus 41`, `Adidas Ultraboost 5`, ...), mỗi lần `addSearchKeyword()` dùng `CONFLICT_REPLACE` và chạy câu lệnh `DELETE ... NOT IN (... LIMIT 15)` để bảng không bao giờ phình to.
+   - **Khởi tạo sẵn từ khóa gợi ý & Cắt tỉa tự động:** `onCreate()` nạp sẵn 8 từ khóa giày phổ biến (`Nike Air Force 1`, `Nike Pegasus 41`, `Adidas Ultraboost 5`, `Asics Novablast 4`, `New Balance 550`, `Converse Chuck 70`, `Puma Velocity Nitro 3`, `Reebok Club C 85`), mỗi lần `addSearchKeyword()` dùng `CONFLICT_REPLACE` và chạy câu lệnh `DELETE ... NOT IN (... LIMIT 15)` để bảng không bao giờ phình to.
 
 ### 1.3. Lý do thiết kế Subcollection vs Root Collection
 
@@ -383,7 +383,7 @@ erDiagram
     NOTIFICATION_CAMPAIGNS ||--o{ NOTIFICATIONS : "campaignId -> camp_{uid}_{campId}"
 ```
 
-> **Ghi chú độc lập cục bộ:** `CONFIG_CATALOG` (`config/catalog`) lưu metadata phiên bản catalog seed toàn cục (`version = 10`) và `SQLITE_SEARCH_HISTORY` (`solesense_search_history.db -> search_history`) lưu cục bộ trên từng thiết bị Android nên không có khóa ngoại gắn trực tiếp với `USERS` trên Firestore.
+> **Ghi chú độc lập cục bộ:** `CONFIG_CATALOG` (`config/catalog`) lưu metadata phiên bản catalog seed toàn cục (`version = 11`) và `SQLITE_SEARCH_HISTORY` (`solesense_search_history.db -> search_history`) lưu cục bộ trên từng thiết bị Android nên không có khóa ngoại gắn trực tiếp với `USERS` trên Firestore.
 
 ### 2.2. Bảng tra cứu nhanh 24 Thực thể & 12 Nhóm khóa liên kết
 
@@ -431,20 +431,21 @@ erDiagram
 
 ## PHẦN 3. GIẢI THÍCH CHI TIẾT TỪNG COLLECTION, SUBCOLLECTION VÀ BẢNG SQLITE
 
-> **Quy ước trình bày:** Mỗi mục được đánh số `3.x` kèm mã tham chiếu `[Docx 2.x]` khớp 1–1 với cấu trúc **Chương 2 của `Database.docx`**. Toàn bộ tên trường, kiểu dữ liệu và giá trị enum tuân thủ 100% **`SSOT_SCHEMA.md` (`SSOT v1.0`)** và **`d:\SoleSense\firestore.rules`** (666 dòng sau bản vá A1).
+> **Quy ước trình bày:** Mỗi mục được đánh số `3.x` kèm mã tham chiếu `[Docx 2.x]` khớp 1–1 với cấu trúc **Chương 2 của `Database.docx`**. Toàn bộ tên trường, kiểu dữ liệu và giá trị enum tuân thủ 100% **`Database.docx` (`SSOT v1.1`)** và **`d:\SoleSense\firestore.rules`** (667 dòng sau bản vá A1 và bổ sung quyền xóa thông báo chiến dịch).
 
 ---
 
 ### 3.1. `[Docx 2.1]` Collection `config` — Cấu hình phiên bản Catalog
 
 - **Đường dẫn & Quy ước Doc ID:** `config/{docId}` — Doc ID cố định: **`config/catalog`**.
-- **Vai trò nghiệp vụ:** Lưu phiên bản bộ dữ liệu mẫu (catalog seed) trên Firestore để ứng dụng kiểm tra khi khởi chạy xem dữ liệu hãng, danh mục, voucher và 13 mẫu giày đã được cập nhật lên phiên bản mới nhất (`CURRENT_CATALOG_VERSION = 10`) hay chưa, đồng thời tránh tự động ghi đè nhiều lần hoặc gây lỗi `PERMISSION_DENIED` khi người dùng thường mở ứng dụng.
-- **Ví dụ Document JSON thực tế (`config/catalog` — đủ 2 trường):**
+- **Vai trò nghiệp vụ:** Lưu phiên bản bộ dữ liệu mẫu (catalog seed) trên Firestore để ứng dụng kiểm tra khi khởi chạy xem dữ liệu hãng, danh mục, voucher và 48 mẫu giày đã được cập nhật lên phiên bản mới nhất (`CURRENT_CATALOG_VERSION = 11`) hay chưa, đồng thời tránh tự động ghi đè nhiều lần hoặc gây lỗi `PERMISSION_DENIED` khi người dùng thường mở ứng dụng.
+- **Ví dụ Document JSON thực tế (`config/catalog` — đủ 3 trường):**
 
 ```json
 {
-  "version": 10,
-  "updatedAt": "2026-12-01T08:00:00Z"
+  "version": 11,
+  "catalogCount": 48,
+  "updatedAt": "2026-12-02T12:00:00Z"
 }
 ```
 
@@ -1195,16 +1196,18 @@ erDiagram
 }
 ```
 
-- **Quyền đọc/ghi theo `d:\SoleSense\firestore.rules` (dòng 593–605):**
+- **Quyền đọc/ghi theo `d:\SoleSense\firestore.rules` (dòng 593–606):**
 
 | Vai trò | Read | Create | Update | Delete |
 |---|---|---|---|---|
 | **Guest** | ❌ Không | ❌ Không | ❌ Không | ❌ Không |
 | **CUSTOMER** (`ACTIVE`) | ✅ Chỉ đọc thông báo có `userId == uid` | ✅ Chỉ tạo thông báo cho chính mình (`uid`) hoặc cảnh báo gửi `"ADMIN"` | ✅ Chỉ được đánh dấu đã đọc (`affectedKeys().hasOnly(["isRead", "read", "readAt"])`) trên thông báo của mình | ❌ Không |
-| **SUPPORT / ADMIN** (`ACTIVE`) | ✅ Toàn quyền đọc (`isSupportOrAdmin()`) | ✅ Toàn quyền (`isSupportOrAdmin()`) | ✅ Toàn quyền (`isSupportOrAdmin()`) | ❌ Không |
+| **SUPPORT** (`ACTIVE`) | ✅ Toàn quyền đọc (`isSupportOrAdmin()`) | ✅ Toàn quyền (`isSupportOrAdmin()`) | ✅ Toàn quyền (`isSupportOrAdmin()`) | ❌ Không |
+| **ADMIN** (`ACTIVE`) | ✅ Toàn quyền đọc (`isSupportOrAdmin()`) | ✅ Toàn quyền (`isSupportOrAdmin()`) | ✅ Toàn quyền (`isSupportOrAdmin()`) | ✅ Toàn quyền (`allow delete: if isAdmin()`) |
 
 - **Repository / Lớp Kotlin thao tác trực tiếp:**
-  - `com.example.solesense.repository.NotificationRepository` (`NotificationRepository.kt`): `observeUserNotifications()`, `getUserNotifications()`, `markAsRead()`, `markOrderNotificationsAsRead()`, `markAllAsRead()`, `notifyOrderCreated()`, `notifyQrPaymentSuccess()`, `notifyOrderStatusChanged()`, `notifyReturnStepUpdated()`, `getAdminNotifications()`, ...
+  - `com.example.solesense.repository.NotificationRepository` (`NotificationRepository.kt`): `observeUserNotifications()`, `getUserNotifications()`, `markAsRead()`, `markOrderNotificationsAsRead()`, `markAllAsRead()`, `deleteCampaign()`, `notifyOrderCreated()`, `notifyQrPaymentSuccess()`, `notifyOrderStatusChanged()`, `notifyReturnStepUpdated()`, `getAdminNotifications()`, ...
+  - `com.example.solesense.utils.CampaignEligibilityRules` (`CampaignEligibilityRules.kt`): lọc loại bỏ chiến dịch cũ phát trước thời điểm đăng ký tài khoản (`sentAt/createdAt < user.createdAt`), lọc nhóm `NEW_CUSTOMER` và ẩn ngay thông báo thuộc chiến dịch đã bị Admin xóa.
   - `com.example.solesense.push.PushDispatchClient` & `push-server/lib/pushHandler.js` (gửi FCM tương ứng).
 
 ---
@@ -1212,7 +1215,7 @@ erDiagram
 ### 3.14. `[Docx 2.14]` Collection `notification_campaigns` — Chiến dịch phát thông báo
 
 - **Đường dẫn & Quy ước Doc ID:** `notification_campaigns/{campaignId}` — Auto ID Firestore.
-- **Vai trò nghiệp vụ:** Lưu thông tin các chiến dịch truyền thông/khuyến mãi do Admin tạo và phát hành (`DRAFT` / `SCHEDULED` / `SENT`). Thay vì vòng lặp ghi N document vào `notifications` cho hàng nghìn user lúc Admin bấm gửi, chiến dịch được lưu tại đây kết hợp đẩy FCM Topic `all_customers`, rồi được `NotificationRepository.getUserNotifications()` đồng bộ lười (lazy fan-out) sang `notifications/camp_{uid}_{campId}`.
+- **Vai trò nghiệp vụ:** Lưu thông tin các chiến dịch truyền thông/khuyến mãi do Admin tạo và phát hành (`DRAFT` / `SCHEDULED` / `SENT`). Thay vì vòng lặp ghi N document vào `notifications` cho hàng nghìn user lúc Admin bấm gửi, chiến dịch `ALL` được lưu tại đây kết hợp đẩy FCM Topic `all_customers`, còn chiến dịch `NEW_CUSTOMER` đẩy FCM chọn lọc theo từng tài khoản qua `pushToUser`; sau đó `NotificationRepository.getUserNotifications()` đồng bộ lười (lazy fan-out) sang `notifications/camp_{uid}_{campId}` dựa theo `CampaignEligibilityRules` (không phát hồi tố chiến dịch phát trước thời điểm khách đăng ký, đồng thời tự động ẩn/dọn các bản ghi thuộc chiến dịch đã bị Admin xóa qua `deleteCampaign()`).
 - **Ví dụ Document JSON thực tế (`notification_campaigns/camp_tet_2027` — đủ 10 trường):**
 
 ```json
@@ -1230,7 +1233,7 @@ erDiagram
 }
 ```
 
-- **Quyền đọc/ghi theo `d:\SoleSense\firestore.rules` (dòng 607–610):**
+- **Quyền đọc/ghi theo `d:\SoleSense\firestore.rules` (dòng 608–611):**
 
 | Vai trò | Read | Create / Update / Delete |
 |---|---|---|
@@ -1239,7 +1242,8 @@ erDiagram
 | **ADMIN** (`ACTIVE`) | ✅ Có | ✅ Toàn quyền (`allow write: if isAdmin()`) |
 
 - **Repository / Lớp Kotlin thao tác trực tiếp:**
-  - `com.example.solesense.repository.NotificationRepository`: `getAllCampaigns()`, `createAndSendCampaign()`, `getUserNotifications()`.
+  - `com.example.solesense.repository.NotificationRepository`: `getAllCampaigns()`, `createAndSendCampaign()`, `deleteCampaign()`, `getUserNotifications()`.
+  - `com.example.solesense.utils.CampaignEligibilityRules` (`CampaignEligibilityRules.kt`).
   - `com.example.solesense.ui.admin.notification.AdminNotificationManagementScreen`.
 
 ---
@@ -1372,7 +1376,7 @@ erDiagram
 ### 3.17. `[Docx 2.17]` Bảng SQLite cục bộ `search_history` — Lịch sử tìm kiếm trên thiết bị
 
 - **Đường dẫn & Định danh:** CSDL SQLite nội bộ Android **`solesense_search_history.db`** (`DB_VERSION = 1`) -> Bảng **`search_history`** (2 cột).
-- **Vai trò nghiệp vụ:** Lưu tối đa 15 từ khóa tìm kiếm gần nhất của người dùng ngay trên thiết bị, phát hành qua `StateFlow<List<String>>` với tốc độ 0ms, khởi tạo sẵn 6 từ khóa giày thể thao tiêu biểu trong `onCreate()` và không tốn bất kỳ lượt đọc/ghi Firestore nào.
+- **Vai trò nghiệp vụ:** Lưu tối đa 15 từ khóa tìm kiếm gần nhất của người dùng ngay trên thiết bị, phát hành qua `StateFlow<List<String>>` với tốc độ 0ms, khởi tạo sẵn 8 từ khóa giày thể thao tiêu biểu trong `onCreate()` và không tốn bất kỳ lượt đọc/ghi Firestore nào.
 - **Định nghĩa DDL (`CREATE TABLE`) chính xác từ `SearchHistoryDatabase.kt:42-48`:**
 
 ```sql
@@ -1382,17 +1386,19 @@ CREATE TABLE IF NOT EXISTS search_history (
 );
 ```
 
-- **Ví dụ dữ liệu Row / JSON minh họa (6 dòng seed + từ khóa mới, sắp xếp `ORDER BY searched_at DESC LIMIT 15`):**
+- **Ví dụ dữ liệu Row / JSON minh họa (8 dòng seed + từ khóa mới, truy vấn `ORDER BY searched_at DESC LIMIT 15`):**
 
 ```json
 [
-  { "keyword": "Nike Pegasus 41", "searched_at": 1764586800000 },
-  { "keyword": "giay chay bo", "searched_at": 1764586750000 },
-  { "keyword": "Adidas Ultraboost 5", "searched_at": 1764586700000 },
-  { "keyword": "Asics Gel-Nimbus", "searched_at": 1764586699000 },
-  { "keyword": "New Balance 574", "searched_at": 1764586698000 },
-  { "keyword": "Converse Chuck 70", "searched_at": 1764586697000 },
-  { "keyword": "Puma Velocity Nitro", "searched_at": 1764586696000 }
+  { "keyword": "giay chay bo", "searched_at": 1764586850000 },
+  { "keyword": "Nike Air Force 1", "searched_at": 1764586800000 },
+  { "keyword": "Nike Pegasus 41", "searched_at": 1764586799000 },
+  { "keyword": "Adidas Ultraboost 5", "searched_at": 1764586798000 },
+  { "keyword": "Asics Novablast 4", "searched_at": 1764586797000 },
+  { "keyword": "New Balance 550", "searched_at": 1764586796000 },
+  { "keyword": "Converse Chuck 70", "searched_at": 1764586795000 },
+  { "keyword": "Puma Velocity Nitro 3", "searched_at": 1764586794000 },
+  { "keyword": "Reebok Club C 85", "searched_at": 1764586793000 }
 ]
 ```
 
@@ -1634,18 +1640,27 @@ sequenceDiagram
     actor K as Khách hàng
     participant PR as ProductRepository
 
-    Note over A,K: Luồng 5A — Phát hành Chiến dịch Thông báo Chống trùng ID
-    A->>NR: createAndSendCampaign(title, content, type=PROMOTION, targetType=ALL)
+    Note over A,K: Luồng 5A — Phát hành / Xóa Chiến dịch Thông báo & Chống trùng / Chặn hồi tố
+    A->>NR: createAndSendCampaign(title, content, type=PROMOTION, targetType)
     NR->>FS: Tạo notification_campaigns/{campId} (status = SENT, sentAt = now)
-    NR->>PS: pushToTopic(topic = all_customers, notificationId = camp_{campId})
+    alt targetType == ALL
+        NR->>PS: pushToTopic(topic = all_customers, notificationId = camp_{campId})
+    else targetType == NEW_CUSTOMER
+        NR->>PS: pushToUser chọn lọc cho khách chưa có đơn hợp lệ
+    end
     PS-->>K: Hiển thị thông báo đẩy FCM trên thiết bị
     K->>NR: Mở hộp thư thông báo -> getUserNotifications(uid)
     NR->>FS: Đọc notifications (userId == uid) & notification_campaigns (status == SENT)
+    NR->>NR: Lọc CampaignEligibilityRules (chặn chiến dịch gửi trước user.createdAt, lọc NEW_CUSTOMER, ẩn chiến dịch đã xóa)
     NR->>NR: Sinh ID tất định notifId = camp_{uid}_{campId}
-    alt notifId chưa tồn tại trong danh sách
+    alt Hợp lệ & notifId chưa tồn tại trong danh sách
         NR->>FS: Ghi notifications/camp_{uid}_{campId} (set idempotent)
-    else notifId đã tồn tại
-        NR->>NR: Bỏ qua -> Không bao giờ sinh thông báo trùng lặp
+    else Đã tồn tại hoặc không hợp lệ
+        NR->>NR: Bỏ qua -> Không bao giờ sinh thông báo trùng lặp hay gửi hồi tố
+    end
+    opt Admin xóa chiến dịch đã gửi (deleteCampaign)
+        A->>NR: Xóa chiến dịch campId
+        NR->>FS: Xóa notification_campaigns/{campId} & các bản ghi notifications có referenceId == campId
     end
 
     Note over A,PR: Luồng 5B — Nhập kho / Điều chỉnh tồn kho nguyên tử
@@ -1710,4 +1725,4 @@ sequenceDiagram
 | **6A. Khóa tài khoản tức thì** | `users/uid_minh_khach_01` (Firestore) | `status = "ACTIVE"`, `fcmToken = "fcm_tok_..."`, `fcmTokens = ["fcm_tok_..."]` | Bước 1 (Admin): `status = "BLOCKED"`. Bước 2 (`FcmTokenManager.clearTokenAndTopicsOnSignOut` chạy **trước** `Auth.signOut()` để thỏa rule `uid == userId`): `fcmToken = ""`, `fcmTokens = []`, `fcmUpdatedAt = now`, hủy topic `all_customers` tránh rò rỉ push. |
 | | `UserSessionManager` (RAM Android) | `sessionState = Authenticated(user)` | Chuyển ngay về **`AppAuthSessionState.Guest`**, `CartRepository.resetBadgeCounts()`, `FavoriteRepository.clearFavoritesState()`, `NotificationRepository.updateUnreadCount(0)`. Đồng thời tại tầng `firestore.rules`, hàm `isNotBlocked()`, `isAdmin()` và `isSupportOrAdmin()` đều kiểm tra `status != "BLOCKED"` nên mọi thao tác từ thiết bị cũ (kể cả token cache) đều bị chặn. |
 | **6B. Tìm kiếm cục bộ SQLite** | `ProductModel.searchKeywords` (RAM) | Tên gốc `"Nike Pegasus 41"`, `"Giày Chạy Bộ"` | `ProductMapper.toProductModel()` gọi `removeVietnameseAccents()` tạo chuỗi: `"nike pegasus 41 nike air jordan pegasus running giày chạy bộ ... giay chay bo ..."`, giúp gõ `"giay chay bo"` hay `"giày chạy bộ"` đều khớp tức thì. |
-| | `solesense_search_history.db -> search_history` (SQLite) | 6 từ khóa seed mặc định (`LIMIT 15`) | `addSearchKeyword("giay chay bo")` thực thi `CONFLICT_REPLACE` với `searched_at = System.currentTimeMillis()`, sau đó chạy câu lệnh `DELETE ... NOT IN (SELECT keyword FROM search_history ORDER BY searched_at DESC LIMIT 15)` đảm bảo bảng luôn tối đa 15 dòng và cập nhật ngay `recentSearches` `StateFlow`. |
+| | `solesense_search_history.db -> search_history` (SQLite) | 8 từ khóa seed mặc định (`LIMIT 15`) | `addSearchKeyword("giay chay bo")` thực thi `CONFLICT_REPLACE` với `searched_at = System.currentTimeMillis()`, sau đó chạy câu lệnh `DELETE ... NOT IN (SELECT keyword FROM search_history ORDER BY searched_at DESC LIMIT 15)` đảm bảo bảng luôn tối đa 15 dòng và cập nhật ngay `recentSearches` `StateFlow`. |

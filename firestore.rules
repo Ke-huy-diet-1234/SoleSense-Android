@@ -602,6 +602,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(["isRead", "read", "readAt"])
       );
+      allow delete: if isAdmin();
     }
 
     match /notification_campaigns/{campaignId} {

@@ -1,6 +1,7 @@
 package com.example.solesense.ui.admin.voucher
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,6 +86,16 @@ fun AdminVoucherManagementScreen(
     }
 
     val filterTabs = listOf("Tất cả", "Đang hoạt động", "Chưa bắt đầu", "Đã hết hạn", "Đã tắt")
+
+    // Đảm bảo nút Back hệ thống đóng hộp thoại chi tiết/sửa/tạo trước, sau đó quay về Bảng điều khiển Admin
+    BackHandler {
+        when {
+            selectedVoucherForDetail != null -> selectedVoucherForDetail = null
+            selectedVoucherForEdit != null -> selectedVoucherForEdit = null
+            isCreateVoucherDialogOpen -> isCreateVoucherDialogOpen = false
+            else -> onBackClick()
+        }
+    }
 
     // Lọc danh sách theo Tab trạng thái và từ khóa tìm kiếm
     val filteredVouchers = remember(vouchers, searchQuery, selectedFilterTab) {
@@ -407,12 +418,12 @@ private fun AdminVoucherCard(
 
     val displayAmountText = when (voucher.discountType) {
         "PERCENT" -> "${voucher.discountValue.toInt()}%"
-        "FREE_SHIPPING" -> "FREESHIP ${numberFormat.format(voucher.discountValue.toLong())}đ"
-        else -> "${numberFormat.format(voucher.discountValue.toLong())}đ"
+        "FREE_SHIPPING" -> "FREESHIP ${numberFormat.format(voucher.discountValue.toLong())}\u00A0đ"
+        else -> "${numberFormat.format(voucher.discountValue.toLong())}\u00A0đ"
     }
 
     val subtext = if (voucher.minOrderValue > 0) {
-        "Giảm trực tiếp - Đơn tối thiểu ${numberFormat.format(voucher.minOrderValue.toLong())}đ"
+        "Giảm trực tiếp - Đơn tối thiểu ${numberFormat.format(voucher.minOrderValue.toLong())}\u00A0đ"
     } else {
         "Giảm trực tiếp - Áp dụng mọi đơn hàng"
     }
@@ -581,8 +592,8 @@ private fun AdminVoucherCard(
                             onClick = onDetailClick,
                             shape = RoundedCornerShape(18.dp),
                             border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp)
+                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                            modifier = Modifier.heightIn(min = 34.dp)
                         ) {
                             Text(
                                 text = "Chi tiết",
@@ -590,7 +601,9 @@ private fun AdminVoucherCard(
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF374151),
                                     fontSize = 11.5.sp
-                                )
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -598,8 +611,8 @@ private fun AdminVoucherCard(
                             onClick = onEditClick,
                             shape = RoundedCornerShape(18.dp),
                             border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp)
+                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                            modifier = Modifier.heightIn(min = 34.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
@@ -614,7 +627,9 @@ private fun AdminVoucherCard(
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF374151),
                                     fontSize = 11.5.sp
-                                )
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -949,10 +964,12 @@ private fun CreateVoucherDialog(
                     }
                 },
                 enabled = !isSubmitting,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
             ) {
                 Text(
-                    text = if (isSubmitting) "Đang lưu..." else if (isEditMode) "Lưu thay đổi" else "Xác nhận tạo voucher",
+                    text = if (isSubmitting) "Đang lưu..." else if (isEditMode) "Lưu thay đổi" else "Tạo voucher",
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
                 )
