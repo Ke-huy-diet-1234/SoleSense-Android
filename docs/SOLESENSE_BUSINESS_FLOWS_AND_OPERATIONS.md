@@ -13,7 +13,7 @@
 1. **Tầng trình diễn (`Presentation — Jetpack Compose + Material 3`):** Giao diện phản ứng theo luồng dữ liệu một chiều (**UDF — Unidirectional Data Flow**), điều hướng tập trung tại `MainScreen` (`AppNavHost`) kết hợp `PushNavigationBus` và tách luồng hiển thị theo 4 vai trò.
 2. **Tầng nghiệp vụ & miền (`Domain / Pure Kotlin Rules`):** Bao gồm các mô-đun thuần Kotlin hoàn toàn tách khỏi Android/Firebase SDK để kiểm thử đơn vị siêu tốc trên JVM (**73/73 ca PASS** trong **`0.289s`**): `CatalogQueryAnalyzer` (2.613 dòng, 13 nhóm ý định AI), `OrderFlowRules` (phân quyền hậu mãi, tính hoàn tiền Prorated, kiểm tra hợp lệ đổi/hủy/duyệt QR), `VoucherScopeRules` (khớp phạm vi `BRAND`/`CATEGORY`/`PRODUCT`), `CampaignEligibilityRules` (chặn gửi hồi tố chiến dịch cũ trước lúc đăng ký và lọc `NEW_CUSTOMER`) và `ProductMapper` (chuẩn hóa NFD tiếng Việt không dấu).
 3. **Tầng dữ liệu & hạ tầng (`Data & Serverless BaaS`):**
-   - **Firebase Ecosystem:** Firebase Auth (Email/Password, Google Credential Manager, Facebook `WEB_ONLY`), Firebase App Check (`DebugAppCheckProvider` / `PlayIntegrity`), Cloud Firestore (Realtime Snapshot + `25` Atomic Transaction + `667` dòng `firestore.rules`), Firebase AI Logic (`gemini-2.5-flash` -> `gemini-2.0-flash`).
+   - **Firebase Ecosystem:** Firebase Auth (Email/Password, Google Credential Manager, Facebook OAuth), Firebase App Check (`DebugAppCheckProvider` / `PlayIntegrity`), Cloud Firestore (Realtime Snapshot + `25` Atomic Transaction + `667` dòng `firestore.rules`), Firebase AI Logic (`gemini-3.5-flash-lite` -> `gemini-3.5-flash` -> `gemini-3.8-flash`, `ThinkingLevel.LOW`).
    - **Dịch vụ vệ tinh:** Push Relay Server Node.js trên Vercel (`https://solesense-pearl.vercel.app/api/push` — Firebase Admin FCM HTTP v1 Data-Only High Priority), Cloudinary (`hbxjrmsz` / `solesense_unsigned`) lưu ảnh đánh giá/đổi trả/biên lai, VietQR QuickLink (`MB-0336281812`), GitHub CDN (`solesense-assets` banner & 7 avatar), và **SQLite cục bộ** (`solesense_search_history.db`).
 
 ### 0.2. Ma trận phân quyền 4 vai trò (`Guest`, `CUSTOMER`, `SUPPORT`, `ADMIN`)
@@ -312,7 +312,7 @@ sequenceDiagram
 
 ### 5.1. Mục tiêu kiến trúc và bài toán chống ảo giác (`Zero Hallucination`)
 
-Trợ lý ảo trong thương mại điện tử thường gặp hai nhược điểm nghiêm trọng: **(1) Ảo giác dữ liệu (*Hallucination*)** — tự bịa mẫu giày, giá khuyến mãi, size tồn kho hoặc mã giảm giá không có thật; và **(2) Gián đoạn dịch vụ khi mất kết nối hoặc hết hạn mức API đám mây**. SoleSense giải quyết triệt để bằng kiến trúc **Hybrid Grounded AI**: kết hợp mô hình ngôn ngữ lớn **Gemini (`gemini-2.5-flash` -> `gemini-2.0-flash`)** qua Firebase AI Logic có bảo vệ **Firebase App Check**, kỹ thuật neo dữ liệu kho thực tế (`Real-time Firestore Grounding` trên **48 mẫu giày / 270 biến thể**), cửa sổ trượt hội thoại (**Sliding Window 12 tin**), bộ phân tích ngữ nghĩa nội bộ thuần Kotlin (**`CatalogQueryAnalyzer`**) và lớp hậu kiểm định danh nghiêm ngặt (**`Post-Validation`**).
+Trợ lý ảo trong thương mại điện tử thường gặp hai nhược điểm nghiêm trọng: **(1) Ảo giác dữ liệu (*Hallucination*)** — tự bịa mẫu giày, giá khuyến mãi, size tồn kho hoặc mã giảm giá không có thật; và **(2) Gián đoạn dịch vụ khi mất kết nối hoặc hết hạn mức API đám mây**. SoleSense giải quyết triệt để bằng kiến trúc **Hybrid Grounded AI**: kết hợp mô hình ngôn ngữ lớn **Gemini thế hệ 3 (`gemini-3.5-flash-lite` -> `gemini-3.5-flash` -> `gemini-3.8-flash`)** qua Firebase AI Logic có bảo vệ **Firebase App Check**, kỹ thuật neo dữ liệu kho thực tế (`Real-time Firestore Grounding` trên **48 mẫu giày / 270 biến thể**), cửa sổ trượt hội thoại (**Sliding Window 12 tin**), bộ phân tích ngữ nghĩa nội bộ thuần Kotlin (**`CatalogQueryAnalyzer`**) và lớp hậu kiểm định danh nghiêm ngặt (**`Post-Validation`**).
 
 ### 5.2. Bảng ánh xạ thành phần (`L05`)
 
@@ -324,7 +324,7 @@ Trợ lý ảo trong thương mại điện tử thường gặp hai nhược đ
 | **Repository điều phối** | `repository/ChatRepository.kt` | `getOrCreateChat()` (`schemaVersion = 4`), `fetchCatalogWithVariants()`, `buildVerifiedProductContextNote()`, `processAiResponse()`, `evaluateAiConsultation()`, `callGeminiWithFallbackModels()`, `buildConversationPrompt()`, `retryAiResponse()` | `products` (48 mẫu), `products/{pid}/variants` (270 biến thể), `vouchers` (11 mã), `brands` (7), `categories` (4); `chats/chat_{uid}`, `chats/chat_{uid}/messages` |
 | **Động cơ ngữ nghĩa & hậu kiểm** | `ai/CatalogQueryAnalyzer.kt` *(2.613 dòng, Pure Kotlin)* | `buildSystemInstruction()`, `parseStructuredAiOutput()` (`SimpleJsonParser`), `postValidateResult()`, `analyze()`, `adviseFootSize()`, `extractBudgetConstraint()`, `findMentionedProducts()`, `buildBroadCategoryResult()`, `buildDynamicComparisonResult()`, `buildRelaxedRecommendationResult()` | Xử lý 13 nhóm ý định tư vấn chuyên sâu, 0 phụ thuộc Android/Firebase SDK |
 
-### 5.3. Sơ đồ trình tự tư vấn AI ngữ nghĩa, ghim sản phẩm & chuỗi fallback 3 tầng (`sequenceDiagram`)
+### 5.3. Sơ đồ trình tự tư vấn AI ngữ nghĩa, ghim sản phẩm & chuỗi fallback đa tầng (`sequenceDiagram`)
 
 ```mermaid
 sequenceDiagram
@@ -359,16 +359,16 @@ sequenceDiagram
     end
 
     CR->>CQA: "buildSystemInstruction(catalog, vouchers, brands, categories) + Sliding Window takeLast(12)"
-    CR->>Gem: "Thử Model 1: gemini-2.5-flash (temperature=0.35, responseMimeType='application/json')"
-    alt "gemini-2.5-flash lỗi / timeout / hết quota"
-        CR->>Gem: "Thử Model 2: gemini-2.0-flash (cùng cấu hình JSON Schema)"
+    CR->>Gem: "Thử Model 1: gemini-3.5-flash-lite (responseMimeType='application/json', ThinkingLevel.LOW, timeout 25s)"
+    alt "gemini-3.5-flash-lite lỗi / timeout / hết quota"
+        CR->>Gem: "Thử Model 2: gemini-3.5-flash -> Model 3: gemini-3.8-flash (cùng cấu hình JSON Schema)"
     end
 
     alt "Gemini phản hồi JSON hợp lệ"
         Gem-->>CR: "Chuỗi JSON {reply, recommendations, suggestedQuestions}"
         CR->>CQA: "parseStructuredAiOutput() qua SimpleJsonParser"
-    else "Cả 2 model Gemini thất bại hoặc JSON lỗi (hoặc khách chào tạm biệt)"
-        CR->>CQA: "Fallback Tầng 3: CatalogQueryAnalyzer.analyze() (13 nhóm ý định nội bộ)"
+    else "Cả 3 model Gemini thất bại hoặc JSON lỗi (hoặc khách chào tạm biệt)"
+        CR->>CQA: "Fallback cục bộ: CatalogQueryAnalyzer.analyze() (13 nhóm ý định nội bộ)"
         CQA-->>CR: "CatalogAnalysisResult dựa 100% trên dữ liệu kho thật"
     end
 
