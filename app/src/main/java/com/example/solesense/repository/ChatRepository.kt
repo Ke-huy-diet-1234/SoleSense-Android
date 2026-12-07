@@ -18,8 +18,11 @@ import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.RequestOptions
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CancellationException
@@ -564,14 +567,19 @@ class ChatRepository(
     }
 
     /**
-     * Gọi Firebase AI Logic với cấu hình JSON có cấu trúc (`responseMimeType = "application/json"`, `temperature = 0.35f`)
-     * và danh sách model chuẩn mới nhất (`gemini-2.5-flash` -> `gemini-2.0-flash`), ghi log chi tiết từng lỗi.
+     * Gọi Firebase AI Logic với cấu hình JSON có cấu trúc (`responseMimeType = "application/json"`,
+     * `thinkingLevel = ThinkingLevel.LOW` cho họ Gemini 3.x; không truyền `temperature` đã deprecated trên 3.x)
+     * và chuỗi model đang hoạt động (`gemini-3.5-flash-lite` -> `gemini-3.5-flash` -> `gemini-3.8-flash`).
      */
     private suspend fun callGeminiWithFallbackModels(
         systemInstructionText: String,
         promptText: String
     ): String? {
-        val candidateModels = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+        val candidateModels = listOf(
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+            "gemini-3.8-flash"
+        )
         val firebaseAi = try {
             Firebase.ai(backend = GenerativeBackend.googleAI())
         } catch (e: Exception) {
@@ -584,16 +592,20 @@ class ChatRepository(
         }
 
         val jsonGenerationConfig = generationConfig {
-            temperature = 0.35f
             responseMimeType = "application/json"
+            thinkingConfig = thinkingConfig {
+                thinkingLevel = ThinkingLevel.LOW
+            }
         }
+        val requestOptions = RequestOptions(timeoutInMillis = 25_000L)
 
         for (modelName in candidateModels) {
             try {
                 val model = firebaseAi.generativeModel(
                     modelName = modelName,
                     generationConfig = jsonGenerationConfig,
-                    systemInstruction = content { text(systemInstructionText) }
+                    systemInstruction = content { text(systemInstructionText) },
+                    requestOptions = requestOptions
                 )
                 val response = model.generateContent(promptText)
                 val text = response.text
