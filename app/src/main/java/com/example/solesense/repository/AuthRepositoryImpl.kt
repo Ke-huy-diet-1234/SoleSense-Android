@@ -9,6 +9,8 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -135,7 +137,14 @@ class AuthRepositoryImpl(
             val snapshot = userDocRef.get().await()
 
             val finalUser = if (snapshot.exists()) {
-                snapshot.toSafeUser(firebaseUser.uid)
+                val existing = snapshot.toSafeUser(firebaseUser.uid)
+                existing.copy(
+                    userId = firebaseUser.uid,
+                    fullName = existing.fullName.ifBlank { firebaseUser.displayName ?: "Người dùng Facebook" },
+                    email = existing.email.ifBlank { firebaseUser.email ?: "" },
+                    avatarUrl = existing.avatarUrl?.takeIf { it.isNotBlank() }
+                        ?: firebaseUser.photoUrl?.toString().orEmpty()
+                )
             } else {
                 val newUser = User(
                     userId = firebaseUser.uid,
@@ -155,6 +164,16 @@ class AuthRepositoryImpl(
                 return Result.failure(Exception("Tài khoản của bạn đã bị khóa bởi Quản trị viên!"))
             }
             Result.success(finalUser)
+        } catch (e: FirebaseAuthUserCollisionException) {
+            Result.failure(
+                Exception(
+                    "Email tài khoản Facebook này đã được đăng ký bằng phương thức khác (Google hoặc Email/Mật khẩu). Vui lòng đăng nhập bằng phương thức đã dùng trước đó!"
+                )
+            )
+        } catch (e: FirebaseAuthInvalidCredentialsException) {
+            Result.failure(
+                Exception("Phiên xác thực Facebook không hợp lệ hoặc đã hết hạn. Vui lòng thử đăng nhập lại!")
+            )
         } catch (e: Exception) {
             Result.failure(e)
         }

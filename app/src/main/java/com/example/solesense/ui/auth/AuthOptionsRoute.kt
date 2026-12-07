@@ -18,6 +18,7 @@ import com.example.solesense.viewmodel.AuthViewModel
 import com.facebook.CallbackManager
 import com.facebook.FacebookCallback
 import com.facebook.FacebookException
+import com.facebook.login.LoginBehavior
 import com.facebook.login.LoginManager
 import com.facebook.login.LoginResult
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -54,7 +55,7 @@ fun AuthOptionsRoute(
     DisposableEffect(Unit) {
         loginManager.registerCallback(callbackManager, object : FacebookCallback<LoginResult> {
             override fun onSuccess(result: LoginResult) {
-                Log.d(TAG, "Lấy AccessToken FB thành công: ${result.accessToken.token}")
+                Log.d(TAG, "Lấy AccessToken FB thành công (userId=${result.accessToken.userId})")
                 viewModel.signInWithFacebook(
                     accessToken = result.accessToken,
                     onSuccess = { user ->
@@ -62,8 +63,8 @@ fun AuthOptionsRoute(
                         onLoginSuccess?.invoke(user)
                     },
                     onError = { error ->
-                        Toast.makeText(context, "Lỗi Firebase FB: $error", Toast.LENGTH_SHORT).show()
-                        Log.e(TAG,"Lỗi Firebase FB: $error" )
+                        Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                        Log.e(TAG, "Lỗi Firebase FB: $error")
                     }
                 )
             }
@@ -74,7 +75,9 @@ fun AuthOptionsRoute(
 
             override fun onError(error: FacebookException) {
                 Log.e(TAG, "Lỗi Facebook Login", error)
-                Toast.makeText(context, "Lỗi FB: ${error.message}", Toast.LENGTH_SHORT).show()
+                val message = error.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Không thể kết nối Facebook, vui lòng thử lại"
+                Toast.makeText(context, "Lỗi Facebook: $message", Toast.LENGTH_LONG).show()
             }
         })
         onDispose {
@@ -154,9 +157,9 @@ fun AuthOptionsRoute(
             }
         },
         onFacebookClick = {
+            // Xóa phiên SDK cũ và ưu tiên app Facebook / Chrome Custom Tabs thay vì ép WEB_ONLY + reauthenticate
             loginManager.logOut()
-            loginManager.setAuthType("reauthenticate")
-            loginManager.setLoginBehavior(com.facebook.login.LoginBehavior.WEB_ONLY)
+            loginManager.setLoginBehavior(LoginBehavior.NATIVE_WITH_FALLBACK)
             facebookLoginLauncher.launch(listOf("email", "public_profile"))
         }
     )

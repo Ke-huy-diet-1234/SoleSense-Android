@@ -85,7 +85,7 @@ dependencies {
     // Firebase Auth
     implementation("com.google.firebase:firebase-auth")
     // Facebook SDK
-    implementation("com.facebook.android:facebook-login:16.3.0")
+    implementation("com.facebook.android:facebook-login:19.0.1")
 
     // Google Credential Manager
     implementation("androidx.credentials:credentials:1.2.1")

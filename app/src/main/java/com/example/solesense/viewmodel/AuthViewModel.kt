@@ -77,9 +77,15 @@ class AuthViewModel(
                     UserSessionManager.onLoginSuccess(user)
                     _authState.value = AuthState.Success(user)
                     onSuccess(user)
+                } else {
+                    val errorMsg = "Không tìm thấy dữ liệu người dùng Facebook"
+                    Log.e(TAG, errorMsg)
+                    _authState.value = AuthState.Error(errorMsg)
+                    onError(errorMsg)
                 }
             } else {
                 val errorMsg = result.exceptionOrNull()?.message ?: "Lỗi đăng nhập bằng Facebook"
+                Log.e(TAG, "Lỗi đăng nhập Firebase Facebook", result.exceptionOrNull())
                 _authState.value = AuthState.Error(errorMsg)
                 onError(errorMsg)
             }
