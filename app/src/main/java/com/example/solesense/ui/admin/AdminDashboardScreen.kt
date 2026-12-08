@@ -25,15 +25,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.solesense.R
 import com.example.solesense.data.repository.ProductRepository
-import com.example.solesense.model.catalog.Product
 import com.example.solesense.model.order.Order
+import com.example.solesense.model.support.ReturnRequest
 import com.example.solesense.model.user.User
 import com.example.solesense.push.PushNavigationBus
+import com.example.solesense.repository.AdminReportRepository
+import com.example.solesense.repository.RealTopProductSummary
 import com.example.solesense.utils.DatabaseSeeder
 import com.example.solesense.ui.admin.notification.AdminNotificationManagementScreen
 import com.example.solesense.ui.admin.ops.AdminCustomerOpsScreen
 import com.example.solesense.ui.admin.order.AdminOrderManagementScreen
 import com.example.solesense.ui.admin.product.AdminProductManagementScreen
+import com.example.solesense.ui.admin.report.AdminInventoryReportScreen
 import com.example.solesense.ui.admin.voucher.AdminVoucherManagementScreen
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -47,7 +50,7 @@ fun AdminDashboardScreen(
     onSwitchToCustomerView: () -> Unit = {},
     onLogoutClick: () -> Unit
 ) {
-    var activeSubScreen by rememberSaveable { mutableStateOf<String?>(null) } // "VOUCHER", "ORDER", "NOTIFICATION", "PRODUCT", "OPS"
+    var activeSubScreen by rememberSaveable { mutableStateOf<String?>(null) } // "VOUCHER", "ORDER", "NOTIFICATION", "PRODUCT", "OPS", "REPORT"
     var activeOrderInitialFilter by rememberSaveable { mutableStateOf("ALL") }
     var activeOpsInitialTab by rememberSaveable { mutableStateOf("USERS") }
 
@@ -83,6 +86,10 @@ fun AdminDashboardScreen(
                 activeSubScreen = "OPS"
                 PushNavigationBus.consume()
             }
+            "admin_report" -> {
+                activeSubScreen = "REPORT"
+                PushNavigationBus.consume()
+            }
         }
     }
 
@@ -99,7 +106,7 @@ fun AdminDashboardScreen(
     var lowStockProductsCount by remember { mutableStateOf(0) }
     var totalStockPairs by remember { mutableStateOf(0) }
     var pendingReturnCount by remember { mutableStateOf(0) }
-    var topSellingProducts by remember { mutableStateOf<List<Product>>(emptyList()) }
+    var topSellingProducts by remember { mutableStateOf<List<RealTopProductSummary>>(emptyList()) }
 
     val numFormat = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
 
@@ -157,11 +164,13 @@ fun AdminDashboardScreen(
             activeProductsCount = activeProds.size
             lowStockProductsCount = activeProds.count { it.totalStockQuantity <= 10 }
             totalStockPairs = activeProds.sumOf { it.totalStockQuantity }
-            topSellingProducts = activeProds.sortedByDescending { it.totalSoldCount }.take(3)
 
             val returnsSnap = db.collection("returnRequests").get().await()
-            pendingReturnCount = returnsSnap.documents.count {
-                (it.getString("status") ?: "PENDING").uppercase() in setOf(
+            val returnRequests = returnsSnap.documents.mapNotNull { doc ->
+                doc.toObject(ReturnRequest::class.java)?.copy(returnId = doc.id)
+            }
+            pendingReturnCount = returnRequests.count {
+                it.status.ifBlank { "PENDING" }.uppercase() in setOf(
                     "PENDING",
                     "APPROVED",
                     "ITEM_RECEIVED",
@@ -174,6 +183,16 @@ fun AdminDashboardScreen(
                     "EXCHANGE_DISPUTED"
                 )
             }
+
+            // 100% doanh số thật từ orders/{oid}/items (đã trừ hàng hoàn trả, bỏ qua Product.totalSoldCount mẫu)
+            topSellingProducts = AdminReportRepository()
+                .fetchRealTopSellingProducts(
+                    orders = orders,
+                    products = allProds,
+                    returnRequests = returnRequests,
+                    limit = 3
+                )
+                .getOrDefault(emptyList())
         } catch (_: Exception) {}
         isLoadingStats = false
     }
@@ -218,6 +237,14 @@ fun AdminDashboardScreen(
                     activeSubScreen = null
                     activeOpsInitialTab = "USERS"
                 }
+            )
+        }
+        "REPORT" -> {
+            AdminInventoryReportScreen(
+                adminUid = user.userId,
+                adminName = user.fullName.ifBlank { user.email.ifBlank { "Administrator" } },
+                currentUserRole = user.role.ifBlank { "ADMIN" },
+                onBackClick = { activeSubScreen = null }
             )
         }
         else -> {
@@ -423,50 +450,89 @@ fun AdminDashboardScreen(
                 }
             }
 
-            // Top sản phẩm bán chạy thực tế từ Firestore
-            if (topSellingProducts.isNotEmpty()) {
+            // Top sản phẩm bán chạy 100% từ đơn hàng thực tế (bỏ qua trường số liệu mẫu)
+            if (!isLoadingStats) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = Color.White,
                         border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { activeSubScreen = "REPORT" }
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "TOP SẢN PHẨM BÁN CHẠY (DỮ LIỆU THỰC TẾ)",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF6B7280)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "TOP SẢN PHẨM BÁN CHẠY (100% ĐƠN THỰC)",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF6B7280)
+                                    ),
+                                    modifier = Modifier.weight(1f)
                                 )
-                            )
-                            topSellingProducts.forEachIndexed { idx, p ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${idx + 1}. ${p.name}",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF111827),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Đã bán: ${p.totalSoldCount} • Kho: ${p.totalStockQuantity}",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF15803D),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                                Text(
+                                    text = "Chi tiết →",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF1D4ED8),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            if (topSellingProducts.isEmpty()) {
+                                Text(
+                                    text = "Chưa có doanh số phát sinh từ đơn hàng thực tế (đã loại bỏ số liệu mẫu). Chạm để mở Báo cáo & Kiểm kê kho.",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF6B7280),
+                                    lineHeight = 17.sp
+                                )
+                            } else {
+                                topSellingProducts.forEachIndexed { idx, p ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = "${idx + 1}. ${p.productName}",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF111827),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Doanh thu thực: ${numFormat.format(p.revenue.toLong())}\u00A0₫",
+                                                fontSize = 11.sp,
+                                                color = Color(0xFF6B7280),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Text(
+                                            text = "Bán thực: ${p.soldPairs} • Kho: ${p.currentStock}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF15803D),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -522,6 +588,14 @@ fun AdminDashboardScreen(
                     title = "5. Quản lý người dùng, đánh giá & đổi/trả hàng",
                     description = "Phân quyền tài khoản (khách hàng, hỗ trợ, quản trị), khóa/mở khóa người dùng, phản hồi đánh giá và xử lý đổi/trả.",
                     onClick = { activeSubScreen = "OPS" }
+                )
+            }
+
+            item {
+                AdminModuleItem(
+                    title = "6. Kiểm kê kho & báo cáo dữ liệu thực",
+                    description = "Báo cáo doanh thu, hoàn tiền, đánh giá thật từ chứng từ, bảng nhập-xuất-tồn, kiểm kê cân bằng kho và xuất CSV.",
+                    onClick = { activeSubScreen = "REPORT" }
                 )
             }
 

@@ -663,5 +663,18 @@ service cloud.firestore {
       );
       allow delete: if isAdmin();
     }
+
+    // 9. Inventory Audits (Biên bản kiểm kê kho bất biến — Chỉ ADMIN truy cập & khởi tạo, khóa sửa/xóa)
+    match /inventoryAudits/{auditId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.auditCode is string
+        && request.resource.data.totalCheckedVariants is int
+        && request.resource.data.totalCheckedVariants >= 0
+        && request.resource.data.discrepancyCount is int
+        && request.resource.data.discrepancyCount >= 0;
+      allow update, delete: if false;
+    }
   }
 }
