@@ -44,18 +44,18 @@ fun OnboardingScreen(
     val pages = listOf(
         OnboardingData(
             imageRes = R.drawable.img_onboarding_1,
-            title = "Phong cách đỉnh cao,\nthoải mái trong từng bước chân",
-            subtitle = "Bộ sưu tập giày chính hãng tuyển chọn từ Nike, Adidas, Puma, New Balance, Asics..."
+            title = "Phong cách đỉnh cao,\nthoải mái trong\ntừng bước chân",
+            subtitle = "Bộ sưu tập giày chính hãng tuyển chọn từ\nNike, Adidas, Puma, New Balance, Asics..."
         ),
         OnboardingData(
             imageRes = R.drawable.img_onboarding_2,
-            title = "Trợ lý AI tư vấn\nchọn giày chuẩn gu & chuẩn size",
-            subtitle = "Gợi ý mẫu giày phù hợp nhu cầu vận động, phối đồ và ngân sách của riêng bạn."
+            title = "Trợ lý AI tư vấn\nchọn giày chuẩn gu\n& chuẩn size",
+            subtitle = "Gợi ý mẫu giày phù hợp nhu cầu vận động,\nphối đồ và ngân sách của riêng bạn."
         ),
         OnboardingData(
             imageRes = R.drawable.img_onboarding_3,
-            title = "Khẳng định cá tính,\ntự tin sải bước cùng SoleSense!",
-            subtitle = "Đặt hàng nhanh chóng, nhiều mã giảm giá hấp dẫn và theo dõi đơn hàng trực tuyến."
+            title = "Khẳng định cá tính,\ntự tin sải bước\ncùng SoleSense!",
+            subtitle = "Đặt hàng nhanh chóng, nhiều mã giảm giá\nhấp dẫn và theo dõi đơn hàng trực tuyến."
         )
     )
 
@@ -99,13 +99,13 @@ fun OnboardingScreen(
                     Text(
                         text = pages[position].title,
                         style = MaterialTheme.typography.headlineSmall.copy(
-                            fontSize = 24.sp,
+                            fontSize = 23.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 32.sp,
+                            lineHeight = 31.sp,
                             color = Color(0xFF111111)
                         ),
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 24.dp)
+                        modifier = Modifier.padding(horizontal = 20.dp)
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -113,12 +113,12 @@ fun OnboardingScreen(
                     Text(
                         text = pages[position].subtitle,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             lineHeight = 20.sp,
                             color = Color(0xFF757575)
                         ),
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 32.dp)
+                        modifier = Modifier.padding(horizontal = 24.dp)
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
