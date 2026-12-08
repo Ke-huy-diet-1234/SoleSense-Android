@@ -113,7 +113,7 @@ fun EmailLoginScreen(
                 errorMessage = null
             },
             label = { Text("Email") },
-            placeholder = { Text("Nhập địa chỉ email (vd: admin@solesense.com)") },
+            placeholder = { Text("Nhập địa chỉ email") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             shape = RoundedCornerShape(14.dp),
@@ -264,7 +264,7 @@ fun EmailLoginScreen(
                         value = resetEmailInput,
                         onValueChange = { resetEmailInput = it },
                         label = { Text("Email") },
-                        placeholder = { Text("vd: user@gmail.com") },
+                        placeholder = { Text("Nhập địa chỉ email đã đăng ký") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         shape = RoundedCornerShape(12.dp),

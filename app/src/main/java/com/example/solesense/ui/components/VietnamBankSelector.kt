@@ -210,7 +210,7 @@ fun VietnamBankInputSection(
             onValueChange = { raw -> onAccountHolderChange(raw.uppercase()) },
             enabled = enabled,
             label = { Text("Tên chủ tài khoản (in hoa không dấu) *") },
-            placeholder = { Text("VD: NGUYEN VAN A") },
+            placeholder = { Text("Nhập họ tên in hoa không dấu") },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
             singleLine = true,
             shape = RoundedCornerShape(12.dp),

@@ -168,7 +168,7 @@ fun AddEditAddressSheet(
                     validationError = null
                 },
                 label = { Text("Tỉnh/Thành phố và Phường xã") },
-                placeholder = { Text("VD: Xã Đông Anh, Thành phố Hà Nội") },
+                placeholder = { Text("Nhập Phường/Xã, Quận/Huyện, Tỉnh/Thành phố") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
@@ -195,7 +195,7 @@ fun AddEditAddressSheet(
                     validationError = null
                 },
                 label = { Text("Tên đường, Tòa nhà, Số nhà") },
-                placeholder = { Text("VD: Số nhà 83, Thôn Lại Đà") },
+                placeholder = { Text("Nhập số nhà, tên đường, tòa nhà...") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 shape = RoundedCornerShape(12.dp),

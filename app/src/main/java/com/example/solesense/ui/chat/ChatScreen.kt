@@ -517,7 +517,7 @@ fun ChatHeader(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = chat?.assignedStaffName?.ifBlank { "Nguyễn Văn A" } ?: "Nguyễn Văn A",
+                                    text = chat?.assignedStaffName?.ifBlank { "Chuyên viên SoleSense" } ?: "Chuyên viên SoleSense",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,

@@ -238,7 +238,7 @@ fun AdminDashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -246,27 +246,28 @@ fun AdminDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(end = 8.dp)
+                            .padding(end = 4.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_solesense_logo),
                             contentDescription = "SoleSense Admin",
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(36.dp)
                                 .clip(CircleShape),
                             contentScale = ContentScale.Fit
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Bảng điều khiển quản trị",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 16.5.sp,
+                                    fontSize = 15.5.sp,
                                     lineHeight = 20.sp,
                                     color = Color(0xFF1A1A1A)
                                 ),
-                                maxLines = 2,
+                                maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -304,10 +305,11 @@ fun AdminDashboardScreen(
 
                     TextButton(
                         onClick = onLogoutClick,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "Đăng xuất",
+                            fontSize = 13.sp,
                             color = Color(0xFFE53935),
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -585,8 +587,11 @@ private fun AdminStatCard(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFF9E9E9E)),
-                maxLines = 1,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = Color(0xFF9E9E9E),
+                    lineHeight = 14.sp
+                ),
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
