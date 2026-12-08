@@ -1567,7 +1567,7 @@ fun TrackOrderScreen(
                     "REFUND_DISPUTED",
                     "INSPECTION_FAILED"
                 ) -> {
-                    val deliveredDate = (liveOrder.completedAt ?: updatedDate)
+                    val deliveredDate = liveOrder.completedAt?.toDate() ?: updatedDate
                     add(
                         Triple(
                             "Giao hàng thành công - ${dateFormat.format(deliveredDate)}",
