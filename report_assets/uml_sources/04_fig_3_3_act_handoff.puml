@@ -1,0 +1,50 @@
+@startuml
+title Hình 3.3: Biểu đồ hoạt động quy trình chuyển giao hỗ trợ từ AI sang nhân viên
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #1E293B
+skinparam ActivityDiamondBackgroundColor #F8FAFC
+skinparam ActivityDiamondBorderColor #1E293B
+skinparam SwimlaneBorderColor #334155
+skinparam SwimlaneTitleBackgroundColor #F1F5F9
+
+|Khách hàng|
+start
+:Bấm nút "Gặp nhân viên" trong phòng chat;
+
+|Ứng dụng & Cloud Firestore|
+:Hủy ngay coroutine AI đang xử lý (aiProcessingJob.cancel)\nvà đổi tin PROCESSING -> CANCELLED;
+:Tạo phiếu supportRequests (status = WAITING)\nvà chuyển phòng chat sang mode = HUMAN;
+:Gửi Push FCM tới topic role_support;
+
+|Nhân viên CSKH|
+:Nhận thông báo & bấm "Tiếp nhận hỗ trợ ngay";
+
+|Ứng dụng & Cloud Firestore|
+:Chạy Transaction khóa phiếu 1–1\n(kiểm tra status == WAITING & assignedStaffId == null);
+if (Nhận phiếu thành công?) then (Đã có người khác nhận)
+  |Nhân viên CSKH|
+  :Thông báo phiếu đã được tiếp nhận bởi nhân viên khác;
+  stop
+else (Thành công)
+  |Ứng dụng & Cloud Firestore|
+  :Cập nhật phiếu & phòng chat sang ASSIGNED,\ngửi thông báo Push cho Khách hàng;
+  |Nhân viên CSKH|
+  :Trao đổi trực tiếp 2 chiều (có tra cứu đơn & tồn kho);
+  :Bấm "Kết thúc phiên hỗ trợ";
+  |Ứng dụng & Cloud Firestore|
+  :Đóng phiếu (RESOLVED) & trả phòng chat về mode = AI;
+  |Khách hàng|
+  :Nhận thông báo hoàn tất & chấm sao đánh giá (1–5 sao);
+  stop
+endif
+@enduml

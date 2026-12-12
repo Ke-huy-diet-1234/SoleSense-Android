@@ -1,0 +1,68 @@
+@startuml
+title Hình 3.5: Biểu đồ hoạt động quy trình đánh giá Cloudinary, đổi/trả (QC kho 3 nhánh) và hoàn tiền 2 chiều
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #1E293B
+skinparam ActivityDiamondBackgroundColor #F8FAFC
+skinparam ActivityDiamondBorderColor #1E293B
+skinparam SwimlaneBorderColor #334155
+skinparam SwimlaneTitleBackgroundColor #F1F5F9
+
+|Khách hàng|
+start
+:Đơn hàng hoàn tất (DELIVERED / COMPLETED);
+if (Chọn thao tác hậu mãi?) then (Đánh giá sản phẩm)
+  :Chọn số sao (1–5), nhận xét & tải tối đa 4 ảnh (Cloudinary);
+  |Quản trị viên & Cloud Firestore|
+  :Lưu đánh giá vào reviews & tính lại điểm đánh giá SP;
+  stop
+else (Yêu cầu Đổi / Trả trong 7 ngày)
+  |Khách hàng|
+  :Chọn loại (Đổi size/màu hoặc Trả hàng hoàn tiền),\ntải 2–5 ảnh thực tế (Cloudinary) & gửi yêu cầu;
+  |Nhân viên CSKH & Kho QC|
+  :Kiểm tra yêu cầu & ảnh minh chứng;
+  if (Phê duyệt yêu cầu?) then (Từ chối)
+    :Ghi lý do từ chối (cho phép khách bổ sung tối đa 1 lần);
+    stop
+  else (Duyệt)
+    if (Loại yêu cầu?) then (Đổi hàng - EXCHANGE)
+      :Giữ chỗ biến thể mới 7 ngày (EXCHANGE_RESERVE);
+    else (Trả hàng - RETURN)
+      |Khách hàng|
+      :Nhập STK ngân hàng nhận hoàn tiền;
+    endif
+    |Nhân viên CSKH & Kho QC|
+    :Nhận hàng thu hồi tại kho & Kiểm định QC 3 nhánh;
+    if (Kết quả QC kho?) then (FAILED - Không đạt)
+      :Đính kèm >= 2 ảnh kho, từ chối & nhả giữ chỗ đổi (nếu có);
+      stop
+    elseif (PASSED_RESTOCK - Hàng nguyên vẹn) then (PASSED_RESTOCK)
+      :Cộng lại tồn kho bán (RETURN_RESTOCK);
+    else (PASSED_DEFECTIVE - Lỗi NSX)
+      :Cách ly hàng lỗi (RETURN_DEFECTIVE, qty = 0,\nkhông cộng lại kho bán);
+    endif
+
+    if (Loại yêu cầu?) then (Đổi hàng)
+      :Xuất giao đôi mới (EXCHANGE_OUT) & chờ khách xác nhận;
+      |Khách hàng|
+      :Xác nhận đã nhận hàng đổi (tự động hoàn tất sau 5 ngày);
+      stop
+    else (Trả hàng hoàn tiền)
+      |Quản trị viên & Cloud Firestore|
+      :Tính tiền hoàn (Prorated Voucher), kiểm tra STK (chống TOCTOU),\nchỉ ADMIN chuyển khoản kèm ảnh biên lai bắt buộc (REFUND_SENT);
+      |Khách hàng|
+      :Xác nhận đã nhận tiền hoàn (tự hoàn tất sau 72h;\nhoặc khiếu nại tạo phiếu ưu tiên HIGH);
+      stop
+    endif
+  endif
+endif
+@enduml

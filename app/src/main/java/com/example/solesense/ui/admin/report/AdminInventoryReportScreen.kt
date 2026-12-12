@@ -4,6 +4,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,9 +17,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
@@ -25,13 +33,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import com.example.solesense.model.catalog.InventoryAudit
 import com.example.solesense.repository.AdminReportAnalyticsEngine
 import com.example.solesense.repository.AdminReportBundle
@@ -59,6 +74,7 @@ fun AdminInventoryReportScreen(
     adminName: String,
     currentUserRole: String = "ADMIN",
     onBackClick: () -> Unit,
+    onOpenProduct: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -155,12 +171,12 @@ fun AdminInventoryReportScreen(
         return
     }
 
-    // Trạng thái điều hướng 3 tab chính & bộ lọc thời gian
+    // Trạng thái điều hướng 3 tab chính & bộ lọc thời gian (Mặc định ALL để khớp 100% với Dashboard ngoài)
     var activeTab by rememberSaveable { mutableStateOf("ANALYTICS") } // ANALYTICS, STOCKTAKE, EXPORT
     var stocktakeSubMode by rememberSaveable { mutableStateOf("LEDGER") } // LEDGER, SESSION, HISTORY
-    var selectedRangeName by rememberSaveable { mutableStateOf(ReportTimeRange.LAST_30_DAYS.name) }
+    var selectedRangeName by rememberSaveable { mutableStateOf(ReportTimeRange.ALL.name) }
     val selectedRange = remember(selectedRangeName) {
-        runCatching { ReportTimeRange.valueOf(selectedRangeName) }.getOrDefault(ReportTimeRange.LAST_30_DAYS)
+        runCatching { ReportTimeRange.valueOf(selectedRangeName) }.getOrDefault(ReportTimeRange.ALL)
     }
     var customStartMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var customEndMillis by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -373,8 +389,65 @@ fun AdminInventoryReportScreen(
         "EXPORT" to "Xuất CSV"
     )
 
+    // Trạng thái tự động ẩn/hiện đồng bộ cả thanh tab chính & tab phụ khi cuộn xuống/lên
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val bottomNavInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var tabBarsVisible by remember { mutableStateOf(true) }
+    val hideBarsForSessionIme = isImeVisible &&
+        activeTab == "STOCKTAKE" &&
+        stocktakeSubMode == "SESSION" &&
+        activeSession != null
+    val effectiveTabBarsVisible = tabBarsVisible && !hideBarsForSessionIme
+
+    LaunchedEffect(activeTab, stocktakeSubMode, activeSession != null) {
+        tabBarsVisible = true
+    }
+
+    val scrollThresholdPx = remember(density) {
+        with(density) { 8.dp.toPx().coerceIn(16f, 24f) }
+    }
+    val tabBarsNestedScroll = remember(scrollThresholdPx, activeTab, stocktakeSubMode) {
+        var accumulatedY = 0f
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val verticalConsumed = consumed.y
+                val verticalTotal = consumed.y + available.y
+                val horizontalTotal = consumed.x + available.x
+                // Bỏ qua các thao tác vuốt ngang (chip lọc thời gian, biểu đồ ngang, chip lý do)
+                if (abs(verticalTotal) <= abs(horizontalTotal)) {
+                    return Offset.Zero
+                }
+
+                if (verticalConsumed < -0.5f) {
+                    // Cuộn xuống nội dung bên dưới -> ẩn mượt thanh tab để tối ưu không gian hiển thị
+                    if (accumulatedY > 0f) accumulatedY = 0f
+                    accumulatedY += verticalConsumed
+                    if (accumulatedY <= -scrollThresholdPx) {
+                        if (tabBarsVisible) tabBarsVisible = false
+                        accumulatedY = 0f
+                    }
+                } else if (verticalTotal > 0.5f) {
+                    // Cuộn ngược lên hoặc kéo xuống tại đỉnh danh sách -> hiện lại mượt thanh tab
+                    if (accumulatedY < 0f) accumulatedY = 0f
+                    accumulatedY += verticalTotal
+                    if (accumulatedY >= scrollThresholdPx) {
+                        if (!tabBarsVisible) tabBarsVisible = true
+                        accumulatedY = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     Scaffold(
         containerColor = ReportBgColor,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Surface(color = Color.White, shadowElevation = 1.dp) {
                 Column {
@@ -436,34 +509,46 @@ fun AdminInventoryReportScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    AnimatedVisibility(
+                        visible = effectiveTabBarsVisible,
+                        enter = expandVertically(
+                            animationSpec = tween(durationMillis = 220),
+                            expandFrom = Alignment.Top
+                        ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+                        exit = shrinkVertically(
+                            animationSpec = tween(durationMillis = 200),
+                            shrinkTowards = Alignment.Top
+                        ) + fadeOut(animationSpec = tween(durationMillis = 140))
                     ) {
-                        mainTabs.forEach { (code, label) ->
-                            val isSel = activeTab == code
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSel) ReportInkPrimary else Color(0xFFF3F4F6),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { activeTab = code }
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = if (isSel) Color.White else ReportInkSecondary,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                                )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            mainTabs.forEach { (code, label) ->
+                                val isSel = activeTab == code
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isSel) ReportInkPrimary else Color(0xFFF3F4F6),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { activeTab = code }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        color = if (isSel) Color.White else ReportInkSecondary,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -476,6 +561,8 @@ fun AdminInventoryReportScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .imePadding()
+                .nestedScroll(tabBarsNestedScroll)
         ) {
             when {
                 isLoadingBundle && reportBundle == null -> {
@@ -584,7 +671,12 @@ fun AdminInventoryReportScreen(
                                 onShareAuditCsv = { audit ->
                                     val csv = AdminReportAnalyticsEngine.generateAuditCsv(audit)
                                     triggerShareCsv(CsvExportHelper.buildAuditFileName(audit.auditCode), csv)
-                                }
+                                },
+                                isSubTabBarVisible = effectiveTabBarsVisible,
+                                isImeVisible = isImeVisible,
+                                bottomNavInset = bottomNavInset,
+                                onRevealTabBars = { tabBarsVisible = true },
+                                onProductClick = onOpenProduct
                             )
                         }
                         "EXPORT" -> {
@@ -595,6 +687,8 @@ fun AdminInventoryReportScreen(
                                     report = safeReport,
                                     movementRows = stockMovementRows,
                                     auditHistory = auditHistory,
+                                    bottomNavInset = bottomNavInset,
+                                    onRevealTabBars = { tabBarsVisible = true },
                                     onSelectRange = { range ->
                                         if (range == ReportTimeRange.CUSTOM) {
                                             showCustomDateDialog = true
@@ -639,6 +733,9 @@ fun AdminInventoryReportScreen(
                                     selectedRange = selectedRange,
                                     activeRangeLabel = activeRangeLabel,
                                     report = safeReport,
+                                    bottomNavInset = bottomNavInset,
+                                    onRevealTabBars = { tabBarsVisible = true },
+                                    onProductClick = onOpenProduct,
                                     onSelectRange = { range ->
                                         if (range == ReportTimeRange.CUSTOM) {
                                             showCustomDateDialog = true
@@ -807,8 +904,21 @@ private fun AnalyticsTabContent(
     selectedRange: ReportTimeRange,
     activeRangeLabel: String,
     report: BusinessReportSummary,
+    bottomNavInset: Dp,
+    onRevealTabBars: () -> Unit,
+    onProductClick: (String) -> Unit,
     onSelectRange: (ReportTimeRange) -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val isNearTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 12
+        }
+    }
+    LaunchedEffect(isNearTop) {
+        if (isNearTop) onRevealTabBars()
+    }
+
     val barData = remember(report.revenueBuckets) {
         report.revenueBuckets.map { b ->
             ReportBarDatum(
@@ -827,14 +937,14 @@ private fun AnalyticsTabContent(
             SplitSegmentDatum(
                 label = "Tiền mặt (COD)",
                 count = pb.codOrders,
-                valueLabel = formatCompactVnd(pb.codRevenue),
+                valueLabel = formatVnd(pb.codRevenue),
                 weight = pb.codOrders.toFloat(),
                 color = Color(0xFFF59E0B)
             ),
             SplitSegmentDatum(
                 label = "Chuyển khoản VietQR",
                 count = pb.qrOrders,
-                valueLabel = formatCompactVnd(pb.qrRevenue),
+                valueLabel = formatVnd(pb.qrRevenue),
                 weight = pb.qrOrders.toFloat(),
                 color = ReportBlue
             )
@@ -852,8 +962,9 @@ private fun AnalyticsTabContent(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 12.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp + bottomNavInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Bộ lọc thời gian
@@ -891,90 +1002,135 @@ private fun AnalyticsTabContent(
             }
         }
 
-        // 6 thẻ KPI thực tế (3 hàng x 2 cột)
-        item(key = "analytics_kpi_row_1") {
-            Row(
+        // Khối 1: Thẻ Phễu Dòng Tiền (Doanh thu thuần Hero + 3 hàng ngang Tổng đặt → Tiền đã thu → Tiền đã hoàn)
+        item(key = "analytics_financial_funnel") {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, ReportCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp)
             ) {
-                ReportKpiCard(
-                    title = "Doanh thu gộp (GMV)",
-                    value = formatVnd(report.gmv),
-                    subtitle = "${report.validGmvOrdersCount}/${report.totalOrdersCount} đơn hợp lệ",
-                    accentColor = ReportBlue,
-                    modifier = Modifier.weight(1f)
-                )
-                ReportKpiCard(
-                    title = "Doanh thu thực nhận",
-                    value = formatVnd(report.grossCollected),
-                    subtitle = "${report.collectedOrdersCount} đơn đã thu tiền",
-                    accentColor = ReportGreen,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Đỉnh thẻ: Doanh thu thuần (NET)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "DOANH THU THUẦN",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = ReportInkSecondary
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (report.netRevenue < 0.0) ReportRedBg else ReportGreenBg
+                            ) {
+                                Text(
+                                    text = "NET",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (report.netRevenue < 0.0) ReportRed else ReportGreen,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = formatVnd(report.netRevenue),
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (report.netRevenue < 0.0) ReportRed else ReportGreen
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "= Tiền đã thu − Tiền đã hoàn (tiền thực sự giữ lại)",
+                            fontSize = 11.5.sp,
+                            color = ReportInkMuted
+                        )
+                    }
+
+                    HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 1.dp)
+
+                    // Hàng 1: Tổng đặt hàng (GMV)
+                    FinancialFunnelRow(
+                        title = "Tổng đặt hàng (GMV)",
+                        subtitle = "${report.validGmvOrdersCount}/${report.totalOrdersCount} đơn hợp lệ (gồm đơn đang giao)",
+                        value = formatVnd(report.gmv),
+                        valueColor = ReportBlue
+                    )
+
+                    HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 1.dp)
+
+                    // Hàng 2: Tiền đã thu
+                    FinancialFunnelRow(
+                        title = "Tiền đã thu",
+                        subtitle = "${report.collectedOrdersCount} đơn VietQR đã duyệt & COD đã giao",
+                        value = formatVnd(report.grossCollected),
+                        valueColor = ReportInkPrimary
+                    )
+
+                    HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 1.dp)
+
+                    // Hàng 3: Tiền đã hoàn
+                    FinancialFunnelRow(
+                        title = "Tiền đã hoàn",
+                        subtitle = "${report.refundedCasesCount} hồ sơ đã hoàn tất",
+                        secondarySubtitle = if (report.pendingRefundCasesCount > 0) {
+                            "Đang chờ hoàn: ${report.pendingRefundCasesCount} hồ sơ"
+                        } else null,
+                        secondarySubtitleColor = ReportAmber,
+                        value = if (report.refundedAmount > 0.0) "−${formatVnd(report.refundedAmount)}" else formatVnd(0.0),
+                        valueColor = ReportRed
+                    )
+                }
             }
         }
 
-        item(key = "analytics_kpi_row_2") {
-            Row(
+        // Khối 2: 2 Hàng ngang Kho hàng & Đánh giá thật (toàn chiều rộng, tách dòng thẩm mỹ)
+        item(key = "analytics_inventory_review_card") {
+            val lowThreshold = AdminReportAnalyticsEngine.LOW_STOCK_SKU_THRESHOLD
+            val hasStockAlerts = (report.lowStockVariantsCount + report.outOfStockVariantsCount) > 0
+            val pairFmt = remember { java.text.NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")) }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, ReportCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp)
             ) {
-                ReportKpiCard(
-                    title = "Tổng tiền đã hoàn",
-                    value = formatVnd(report.refundedAmount),
-                    subtitle = "${report.refundedCasesCount} hồ sơ đã hoàn tất",
-                    accentColor = ReportRed,
-                    badgeText = if (report.pendingRefundCasesCount > 0) "Chờ: ${report.pendingRefundCasesCount}" else null,
-                    badgeBg = ReportAmberBg,
-                    badgeFg = ReportAmber,
-                    modifier = Modifier.weight(1f)
-                )
-                ReportKpiCard(
-                    title = "Doanh thu thuần",
-                    value = formatVnd(report.netRevenue),
-                    subtitle = "Thực nhận − Đã hoàn",
-                    accentColor = if (report.netRevenue < 0.0) ReportRed else ReportInkPrimary,
-                    badgeText = "NET",
-                    badgeBg = if (report.netRevenue < 0.0) ReportRedBg else ReportGreenBg,
-                    badgeFg = if (report.netRevenue < 0.0) ReportRed else ReportGreen,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    FinancialFunnelRow(
+                        title = "Giá trị tồn kho thực tế",
+                        subtitle = "${pairFmt.format(report.totalStockPairs)} đôi • ${report.totalVariantsCount} SKU",
+                        secondarySubtitle = "Sắp hết (≤$lowThreshold): ${report.lowStockVariantsCount} SKU • Hết hàng: ${report.outOfStockVariantsCount} SKU",
+                        secondarySubtitleColor = if (hasStockAlerts) ReportAmber else ReportInkMuted,
+                        value = formatCompactVnd(report.inventoryValuation),
+                        valueColor = ReportPurple
+                    )
 
-        item(key = "analytics_kpi_row_3") {
-            val alertSkuCount = report.lowStockVariantsCount + report.outOfStockVariantsCount
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ReportKpiCard(
-                    title = "Giá trị tồn kho",
-                    value = formatCompactVnd(report.inventoryValuation),
-                    subtitle = "${report.totalStockPairs} đôi • ${report.totalVariantsCount} SKU",
-                    accentColor = ReportPurple,
-                    badgeText = if (alertSkuCount > 0) "Cảnh báo: $alertSkuCount" else null,
-                    badgeBg = ReportAmberBg,
-                    badgeFg = ReportAmber,
-                    modifier = Modifier.weight(1f)
-                )
-                ReportKpiCard(
-                    title = "Đánh giá thật",
-                    value = if (report.reviewSummary.totalReviews > 0) {
-                        "${String.format(Locale.US, "%.1f", report.reviewSummary.averageRating)} ★"
-                    } else {
-                        "0.0 ★"
-                    },
-                    subtitle = "${report.reviewSummary.totalReviews} lượt đánh giá thật",
-                    accentColor = Color(0xFFD97706),
-                    modifier = Modifier.weight(1f)
-                )
+                    HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 1.dp)
+
+                    FinancialFunnelRow(
+                        title = "Đánh giá khách hàng thật",
+                        subtitle = "Tổng hợp từ ${report.reviewSummary.totalReviews} lượt đánh giá đã duyệt",
+                        value = if (report.reviewSummary.totalReviews > 0) {
+                            "${String.format(Locale.US, "%.1f", report.reviewSummary.averageRating)} ★"
+                        } else {
+                            "0.0 ★"
+                        },
+                        valueColor = Color(0xFFD97706)
+                    )
+                }
             }
         }
 
@@ -1012,6 +1168,7 @@ private fun AnalyticsTabContent(
         item(key = "analytics_top_products") {
             RealTopSellingProductsCard(
                 topProducts = report.topSellingProducts,
+                onProductClick = onProductClick,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
@@ -1081,6 +1238,7 @@ private fun AnalyticsTabContent(
 @Composable
 private fun RealTopSellingProductsCard(
     topProducts: List<RealTopProductSummary>,
+    onProductClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1106,7 +1264,7 @@ private fun RealTopSellingProductsCard(
                         color = ReportInkPrimary
                     )
                     Text(
-                        text = "Tổng hợp từ orders/{oid}/items (đã trừ sản phẩm hoàn trả)",
+                        text = "Chạm sản phẩm để xem chi tiết • Dữ liệu thực từ đơn hàng (đã trừ hoàn trả)",
                         fontSize = 11.sp,
                         color = ReportInkMuted
                     )
@@ -1147,7 +1305,16 @@ private fun RealTopSellingProductsCard(
             } else {
                 topProducts.forEachIndexed { idx, item ->
                     val shareFraction = (item.revenueSharePercent.toFloat() / 100f).coerceIn(0f, 1f)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = item.productId.isNotBlank()) {
+                                onProductClick(item.productId)
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1188,19 +1355,30 @@ private fun RealTopSellingProductsCard(
                                     )
                                 }
                             }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = formatCompactVnd(item.revenue),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = ReportGreen,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "%.1f%%", item.revenueSharePercent),
-                                    fontSize = 10.5.sp,
-                                    color = ReportInkMuted
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = formatCompactVnd(item.revenue),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = ReportGreen,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = String.format(Locale.US, "%.1f%%", item.revenueSharePercent),
+                                        fontSize = 10.5.sp,
+                                        color = ReportInkMuted
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Xem sản phẩm",
+                                    tint = ReportInkMuted,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -1266,6 +1444,8 @@ private fun ExportCenterTabContent(
     report: BusinessReportSummary,
     movementRows: List<StockMovementRow>,
     auditHistory: List<InventoryAudit>,
+    bottomNavInset: Dp,
+    onRevealTabBars: () -> Unit,
     onSelectRange: (ReportTimeRange) -> Unit,
     onSaveRevenueCsv: () -> Unit,
     onShareRevenueCsv: () -> Unit,
@@ -1275,6 +1455,16 @@ private fun ExportCenterTabContent(
     onShareAuditCsv: (InventoryAudit) -> Unit,
     onOpenNewStocktake: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val isNearTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 12
+        }
+    }
+    LaunchedEffect(isNearTop) {
+        if (isNearTop) onRevealTabBars()
+    }
+
     var selectedAuditId by remember(auditHistory) {
         mutableStateOf(auditHistory.firstOrNull()?.auditId.orEmpty())
     }
@@ -1284,8 +1474,9 @@ private fun ExportCenterTabContent(
     val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("vi-VN")) }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 12.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp + bottomNavInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "export_time_filter") {
@@ -1766,4 +1957,66 @@ private fun CustomDateRangeDialog(
             }
         }
     )
+}
+
+@Composable
+private fun FinancialFunnelRow(
+    title: String,
+    subtitle: String,
+    value: String,
+    valueColor: Color,
+    secondarySubtitle: String? = null,
+    secondarySubtitleColor: Color = ReportAmber
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = ReportInkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = ReportInkMuted,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!secondarySubtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = secondarySubtitle,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = secondarySubtitleColor,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Text(
+            text = value,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = valueColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
 }

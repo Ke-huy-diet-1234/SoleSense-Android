@@ -1793,7 +1793,7 @@ object CatalogQueryAnalyzer {
             reasons[p.productId] = meta.second.take(26)
             explanations[p.productId] = buildDefaultExplanationsForProduct(p, activeCatalog)
 
-            sb.appendLine("• **[${meta.first}] ${p.name}** (**${formatVnd(price)}**): Đệm ${p.cushioning ?: "cao cấp"}, ${p.purpose.lowercase(Locale.getDefault())} *(Sẵn size: ${sizes.joinToString(", ")})*.")
+            sb.appendLine("• **[${meta.first}] ${p.name}** (**${formatVnd(price)}**): Đệm ${p.cushioning ?: "cao cấp"}, ${p.purpose.lowercase(Locale.getDefault())} (Sẵn size: ${sizes.joinToString(", ")}).")
         }
 
         val others = matches.filter { it !in selected.keys }

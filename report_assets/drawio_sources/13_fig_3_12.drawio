@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-09T17:45:00.000Z" agent="SoleSense UML 2.5 Studio" version="24.7.17" type="device">
+  <diagram id="fig_3_12" name="Hình 3.12 - Tuần tự Kho">
+    <mxGraphModel dx="1422" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1560" pageHeight="1080" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c11" value="BIỂU ĐỒ TUẦN TỰ: ĐIỀU CHỈNH TỒN KHO, KIỂM KÊ HÀNG LOẠT (CÁCH A) VÀ SỔ CÁI KHO" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Arial;fontSize=17;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="20" y="8" width="1520" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="c12" value="Quản trị viên&lt;br&gt;(ADMIN)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="30.0" y="62" width="240" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="c13" value="" style="endArrow=none;dashed=1;dashPattern=6 5;html=1;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="150" y="116" as="sourcePoint" />
+            <mxPoint x="150" y="1044" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c14" value="AdminProduct /&lt;br&gt;AdminInventoryReport" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="390.0" y="62" width="240" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="c15" value="" style="endArrow=none;dashed=1;dashPattern=6 5;html=1;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="510" y="116" as="sourcePoint" />
+            <mxPoint x="510" y="1044" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c16" value="ProductRepository /&lt;br&gt;AdminReportRepository" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="810.0" y="62" width="240" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="c17" value="" style="endArrow=none;dashed=1;dashPattern=6 5;html=1;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="930" y="116" as="sourcePoint" />
+            <mxPoint x="930" y="1044" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c18" value="Cloud Firestore&lt;br&gt;(680 dòng RBAC + Tx)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1240.0" y="62" width="240" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="c19" value="" style="endArrow=none;dashed=1;dashPattern=6 5;html=1;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1360" y="116" as="sourcePoint" />
+            <mxPoint x="1360" y="1044" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c20" value="alt" style="shape=umlFrame;whiteSpace=wrap;html=1;pointerEvents=0;width=62;height=26;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontColor=#000000;fontFamily=Arial;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="62" y="134" width="1440" height="896" as="geometry" />
+        </mxCell>
+        <mxCell id="c21" value="[Nhánh 1: Nhập kho / điều chỉnh lẻ 1 biến thể (ProductRepository)]" style="text;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="134" y="138" width="464" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c22" value="" style="endArrow=none;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="62" y="432" as="sourcePoint" />
+            <mxPoint x="1502" y="432" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c23" value="[Nhánh 2: Chốt phiên kiểm kê kho hàng loạt — Cách A (Phân hệ 6 — AdminReportRepository)]" style="text;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="74" y="436" width="614" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c24" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;" vertex="1" parent="1">
+          <mxGeometry x="504.0" y="186" width="12" height="218" as="geometry" />
+        </mxCell>
+        <mxCell id="c25" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;" vertex="1" parent="1">
+          <mxGeometry x="924.0" y="226" width="12" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="c26" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;" vertex="1" parent="1">
+          <mxGeometry x="1354.0" y="266" width="12" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="c27" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="150" y="190" as="sourcePoint" />
+            <mxPoint x="504" y="190" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c28" value="1. Chọn biến thể, nhập số lượng (+/-) &amp;amp; lý do" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="171" y="169" width="311" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c29" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="516" y="232" as="sourcePoint" />
+            <mxPoint x="924" y="232" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c30" value="2. adjustVariantStockWithTransaction(productId, variantId, delta)" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="498" y="211" width="443" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c31" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="936" y="274" as="sourcePoint" />
+            <mxPoint x="1354" y="274" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c32" value="3. Transaction: kiểm tra ADMIN, ĐỌC SP cha &amp;amp; biến thể" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="963" y="253" width="363" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c33" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="936" y="326" as="sourcePoint" />
+            <mxPoint x="1354" y="326" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c34" value="4. GHI: variants.stock, totalStockQuantity &amp;amp; log STOCK_IN / MANUAL" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="920" y="305" width="449" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c35" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;startArrow=none;endArrow=open;endFill=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1354" y="368" as="sourcePoint" />
+            <mxPoint x="516" y="368" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c36" value="5. Commit thành công → cập nhật kho &amp;amp; ngữ cảnh AI tức thì" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="739" y="347" width="390" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c37" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;" vertex="1" parent="1">
+          <mxGeometry x="504.0" y="486" width="12" height="516" as="geometry" />
+        </mxCell>
+        <mxCell id="c38" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;" vertex="1" parent="1">
+          <mxGeometry x="924.0" y="528" width="12" height="444" as="geometry" />
+        </mxCell>
+        <mxCell id="c39" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;" vertex="1" parent="1">
+          <mxGeometry x="1354.0" y="612" width="12" height="334" as="geometry" />
+        </mxCell>
+        <mxCell id="c40" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="150" y="490" as="sourcePoint" />
+            <mxPoint x="504" y="490" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c41" value="6. Chụp kho máy chủ (4 phạm vi, ≤ 3 đôi) &amp;amp; chốt phiếu kiểm kê" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="118" y="469" width="416" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c42" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="516" y="534" as="sourcePoint" />
+            <mxPoint x="924" y="534" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c43" value="7. commitStocktakeAudit(entries, autoBalanceStock = true)" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="524" y="513" width="390" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c44" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="936" y="558" as="sourcePoint" />
+            <mxPoint x="936" y="588" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1000" y="558" />
+              <mxPoint x="1000" y="588" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c45" value="8. Kiểm tra quyền ADMIN &amp;amp; chia lô ≤ 400 lệnh ghi theo SP cha" style="text;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1006" y="564.0" width="414" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c46" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="936" y="628" as="sourcePoint" />
+            <mxPoint x="1354" y="628" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c47" value="9. db.runTransaction: ĐỌC các biến thể lệch &amp;amp; biến thể anh em" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="936" y="607" width="416" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c48" value="alt" style="shape=umlFrame;whiteSpace=wrap;html=1;pointerEvents=0;width=62;height=26;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.4;fontColor=#000000;fontFamily=Arial;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="440" y="654" width="1044" height="354" as="geometry" />
+        </mxCell>
+        <mxCell id="c49" value="[Không có xung đột tồn kho đồng thời (TOCTOU hợp lệ)]" style="text;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="512" y="658" width="376" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c50" value="" style="endArrow=none;dashed=1;html=1;strokeColor=#000000;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="440" y="850" as="sourcePoint" />
+            <mxPoint x="1484" y="850" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c51" value="[Phát hiện biến thể vừa đổi tồn kho trong lúc đang kiểm kê]" style="text;html=1;align=left;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="452" y="854" width="417" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c52" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="936" y="714" as="sourcePoint" />
+            <mxPoint x="1354" y="714" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c53" value="10a. WRITE: variants.stock = actualStock (giữ DISABLED), tính totalStock" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="900" y="693" width="489" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c54" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="936" y="766" as="sourcePoint" />
+            <mxPoint x="1354" y="766" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c55" value="11a. Ghi inventory_logs (AUDIT_ADJUSTMENT) &amp;amp; biên bản inventoryAudits" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="910" y="745" width="469" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c56" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;startArrow=none;endArrow=open;endFill=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1354" y="818" as="sourcePoint" />
+            <mxPoint x="516" y="818" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c57" value="12a. Trả biên bản KK-YYYYMMDD-xxx → cho phép xuất CSV (UTF-8 BOM)" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="713" y="797" width="443" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c58" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;startArrow=none;endArrow=open;endFill=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1354" y="916" as="sourcePoint" />
+            <mxPoint x="936" y="916" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c59" value="10b. Ném AuditConcurrencyConflictException (kèm tồn mới nhất)" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="936" y="895" width="416" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="c60" value="" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.4;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;startArrow=none;endArrow=open;endFill=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="924" y="968" as="sourcePoint" />
+            <mxPoint x="516" y="968" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c61" value="11b. Hiển thị hộp thoại đối chiếu SKU xung đột (Làm mới / Ghi đè)" style="text;html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;fontColor=#000000;fontFamily=Arial;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="498" y="947" width="443" height="18" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

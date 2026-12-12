@@ -1,17 +1,31 @@
 package com.example.solesense.ui.admin.report
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
@@ -24,11 +38,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -41,6 +61,8 @@ import com.example.solesense.repository.AuditSummaryPreview
 import com.example.solesense.repository.StockConflictItem
 import com.example.solesense.repository.StockMovementRow
 import com.example.solesense.repository.StocktakeEntryInput
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -83,6 +105,11 @@ internal fun AdminStocktakeTabContent(
     onInspectAudit: (InventoryAudit) -> Unit,
     onSaveAuditCsv: (InventoryAudit) -> Unit,
     onShareAuditCsv: (InventoryAudit) -> Unit,
+    isSubTabBarVisible: Boolean = true,
+    isImeVisible: Boolean = false,
+    bottomNavInset: Dp = 0.dp,
+    onRevealTabBars: () -> Unit = {},
+    onProductClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val subTabs = remember(auditHistory.size, activeSession != null) {
@@ -94,49 +121,63 @@ internal fun AdminStocktakeTabContent(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Thanh chuyển nhanh 3 mục con trong Tab 2
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.White)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Thanh chuyển nhanh 3 mục con trong Tab 2 — tự động thu gọn mượt đồng bộ khi cuộn xuống
+        AnimatedVisibility(
+            visible = isSubTabBarVisible,
+            enter = expandVertically(
+                animationSpec = tween(durationMillis = 220),
+                expandFrom = Alignment.Top
+            ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+            exit = shrinkVertically(
+                animationSpec = tween(durationMillis = 200),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(animationSpec = tween(durationMillis = 140))
         ) {
-            subTabs.forEach { (code, label) ->
-                val isSelected = subMode == code
-                val isLiveSessionTab = code == "SESSION" && activeSession != null
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = when {
-                        isSelected -> ReportInkPrimary
-                        isLiveSessionTab -> ReportGreenBg
-                        else -> Color(0xFFF3F4F6)
-                    },
-                    border = if (isLiveSessionTab && !isSelected) BorderStroke(1.dp, ReportGreen) else null,
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSubModeChange(code) }
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = label,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (isSelected || isLiveSessionTab) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        color = when {
-                            isSelected -> Color.White
-                            isLiveSessionTab -> ReportGreen
-                            else -> ReportInkSecondary
-                        },
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                    )
+                    subTabs.forEach { (code, label) ->
+                        val isSelected = subMode == code
+                        val isLiveSessionTab = code == "SESSION" && activeSession != null
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = when {
+                                isSelected -> ReportInkPrimary
+                                isLiveSessionTab -> ReportGreenBg
+                                else -> Color(0xFFF3F4F6)
+                            },
+                            border = if (isLiveSessionTab && !isSelected) BorderStroke(1.dp, ReportGreen) else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSubModeChange(code) }
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSelected || isLiveSessionTab) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = when {
+                                    isSelected -> Color.White
+                                    isLiveSessionTab -> ReportGreen
+                                    else -> ReportInkSecondary
+                                },
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
                 }
+                HorizontalDivider(color = ReportCardBorder)
             }
         }
-        HorizontalDivider(color = ReportCardBorder)
 
         when (subMode) {
             "SESSION" -> {
@@ -146,6 +187,9 @@ internal fun AdminStocktakeTabContent(
                     activeSession = activeSession,
                     isStartingSession = isStartingSession,
                     isCommittingAudit = isCommittingAudit,
+                    isImeVisible = isImeVisible,
+                    bottomNavInset = bottomNavInset,
+                    onRevealTabBars = onRevealTabBars,
                     onStartSession = onStartSession,
                     onUpdateSession = onUpdateSession,
                     onRequestCloseSession = onRequestCloseSession,
@@ -156,6 +200,8 @@ internal fun AdminStocktakeTabContent(
                 AuditHistorySection(
                     auditHistory = auditHistory,
                     isLoadingHistory = isLoadingHistory,
+                    bottomNavInset = bottomNavInset,
+                    onRevealTabBars = onRevealTabBars,
                     onInspectAudit = onInspectAudit,
                     onSaveAuditCsv = onSaveAuditCsv,
                     onShareAuditCsv = onShareAuditCsv
@@ -166,8 +212,98 @@ internal fun AdminStocktakeTabContent(
                     rangeLabel = rangeLabel,
                     movementRows = movementRows,
                     brands = brands,
-                    categories = categories
+                    categories = categories,
+                    bottomNavInset = bottomNavInset,
+                    onRevealTabBars = onRevealTabBars,
+                    onProductClick = onProductClick
                 )
+            }
+        }
+    }
+}
+
+// =============================================================================
+// Ô TÌM KIẾM GỌN CHUYÊN DỤNG (42dp — THAY THẾ OUTLINEDTEXTFIELD 56dp CỒNG KỀNH)
+// =============================================================================
+@Composable
+private fun CompactSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val focusManager = LocalFocusManager.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(11.dp),
+        color = Color.White,
+        border = BorderStroke(
+            width = if (isFocused) 1.5.dp else 1.dp,
+            color = if (isFocused) ReportInkPrimary else ReportCardBorder
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(42.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null,
+                tint = if (isFocused) ReportInkPrimary else ReportInkMuted,
+                modifier = Modifier.size(17.dp)
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = 12.5.sp,
+                        color = ReportInkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 13.sp,
+                        color = ReportInkPrimary,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    cursorBrush = SolidColor(ReportInkPrimary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isFocused = it.isFocused }
+                )
+            }
+            if (value.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onValueChange("") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Xóa tìm kiếm",
+                        tint = ReportInkMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
     }
@@ -181,16 +317,29 @@ private fun InventoryLedgerSection(
     rangeLabel: String,
     movementRows: List<StockMovementRow>,
     brands: List<Brand>,
-    categories: List<Category>
+    categories: List<Category>,
+    bottomNavInset: Dp,
+    onRevealTabBars: () -> Unit,
+    onProductClick: (String) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var filterCode by remember { mutableStateOf("ALL") } // ALL, LOW_STOCK, OUT_OF_STOCK, MOVED, DEFECTIVE
+    val listState = rememberLazyListState()
+    val isNearTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 12
+        }
+    }
+    LaunchedEffect(isNearTop) {
+        if (isNearTop) onRevealTabBars()
+    }
 
     val brandMap = remember(brands) { brands.associateBy { it.brandId.lowercase() } }
     val categoryMap = remember(categories) { categories.associateBy { it.categoryId.lowercase() } }
 
+    val lowThreshold = AdminReportAnalyticsEngine.LOW_STOCK_SKU_THRESHOLD
     val lowCount = remember(movementRows) {
-        movementRows.count { it.variantStatus.uppercase() != "DISABLED" && it.currentStock in 1..10 }
+        movementRows.count { it.variantStatus.uppercase() != "DISABLED" && it.currentStock in 1..lowThreshold }
     }
     val outCount = remember(movementRows) {
         movementRows.count { it.variantStatus.uppercase() != "DISABLED" && it.currentStock <= 0 }
@@ -201,7 +350,7 @@ private fun InventoryLedgerSection(
     val filterTabs = remember(movementRows.size, lowCount, outCount, movedCount, defectiveCount) {
         buildList {
             add("ALL" to "Tất cả (${movementRows.size})")
-            add("LOW_STOCK" to "Sắp hết ≤10 ($lowCount)")
+            add("LOW_STOCK" to "Sắp hết ≤$lowThreshold ($lowCount)")
             add("OUT_OF_STOCK" to "Hết hàng ($outCount)")
             add("MOVED" to "Có biến động ($movedCount)")
             if (defectiveCount > 0) {
@@ -224,7 +373,7 @@ private fun InventoryLedgerSection(
                 catName.contains(q)
             val isDisabled = r.variantStatus.uppercase() == "DISABLED"
             val matchFilter = when (filterCode) {
-                "LOW_STOCK" -> !isDisabled && r.currentStock in 1..10
+                "LOW_STOCK" -> !isDisabled && r.currentStock in 1..lowThreshold
                 "OUT_OF_STOCK" -> !isDisabled && r.currentStock <= 0
                 "MOVED" -> r.hasMovement
                 "DEFECTIVE" -> r.defectiveQty > 0
@@ -238,27 +387,11 @@ private fun InventoryLedgerSection(
     val filteredValuation = remember(filteredRows) { filteredRows.sumOf { it.stockValuation } }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        OutlinedTextField(
+        CompactSearchField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Tìm tên giày, SKU, màu sắc, size...", fontSize = 13.sp, maxLines = 1) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            trailingIcon = if (searchQuery.isNotEmpty()) {
-                {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Xóa tìm kiếm", modifier = Modifier.size(18.dp))
-                    }
-                }
-            } else null,
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.White,
-                unfocusedContainerColor = Color.White
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+            placeholder = "Tìm tên giày, SKU, màu sắc, size...",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
         )
 
         LazyRow(
@@ -266,7 +399,7 @@ private fun InventoryLedgerSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 8.dp)
+                .padding(bottom = 7.dp)
         ) {
             items(filterTabs) { (code, label) ->
                 val isSel = filterCode == code
@@ -334,16 +467,17 @@ private fun InventoryLedgerSection(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp + bottomNavInset),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 items(filteredRows, key = { "${it.productId}::${it.variantId}" }) { row ->
                     val isDisabled = row.variantStatus.uppercase() == "DISABLED"
                     val (stockLabel, stockBg, stockFg) = when {
                         isDisabled -> Triple("ĐÃ ẨN (${row.currentStock})", Color(0xFFF3F4F6), ReportInkMuted)
                         row.currentStock <= 0 -> Triple("HẾT HÀNG (0)", ReportRedBg, ReportRed)
-                        row.currentStock <= 10 -> Triple("SẮP HẾT (${row.currentStock})", ReportAmberBg, ReportAmber)
+                        row.currentStock <= lowThreshold -> Triple("SẮP HẾT (${row.currentStock})", ReportAmberBg, ReportAmber)
                         else -> Triple("TỒN: ${row.currentStock}", ReportGreenBg, ReportGreen)
                     }
 
@@ -351,7 +485,12 @@ private fun InventoryLedgerSection(
                         shape = RoundedCornerShape(14.dp),
                         color = Color.White,
                         border = BorderStroke(1.dp, ReportCardBorder),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = row.productId.isNotBlank()) {
+                                onProductClick(row.productId)
+                            }
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -379,19 +518,30 @@ private fun InventoryLedgerSection(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(stockBg)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Text(
-                                        text = stockLabel,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = stockFg,
-                                        maxLines = 1,
-                                        softWrap = false
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(stockBg)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = stockLabel,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = stockFg,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "Xem sản phẩm",
+                                        tint = ReportInkMuted,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -475,6 +625,7 @@ private fun MovementMiniCell(
 // =============================================================================
 // PHẦN B: PHIÊN KIỂM KÊ THỰC TẾ (WAY A — TỰ ĐỘNG CÂN BẰNG KHO + XÁC NHẬN)
 // =============================================================================
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StocktakeSessionSection(
     brands: List<Brand>,
@@ -482,6 +633,9 @@ private fun StocktakeSessionSection(
     activeSession: ActiveStocktakeSession?,
     isStartingSession: Boolean,
     isCommittingAudit: Boolean,
+    isImeVisible: Boolean,
+    bottomNavInset: Dp,
+    onRevealTabBars: () -> Unit,
     onStartSession: (scopeType: String, scopeFilterId: String?, scopeLabel: String) -> Unit,
     onUpdateSession: (ActiveStocktakeSession) -> Unit,
     onRequestCloseSession: () -> Unit,
@@ -492,6 +646,8 @@ private fun StocktakeSessionSection(
             brands = brands,
             categories = categories,
             isStartingSession = isStartingSession,
+            bottomNavInset = bottomNavInset,
+            onRevealTabBars = onRevealTabBars,
             onStartSession = onStartSession
         )
         return
@@ -499,6 +655,32 @@ private fun StocktakeSessionSection(
 
     var searchQuery by remember { mutableStateOf("") }
     var rowFilter by remember { mutableStateOf("ALL") } // ALL, DISCREPANT, MATCHED
+    var focusedEntryKey by remember { mutableStateOf<String?>(null) }
+    var isNoteFocused by remember { mutableStateOf(false) }
+
+    val listState = rememberLazyListState()
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+
+    val isNearTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 12
+        }
+    }
+    LaunchedEffect(isNearTop) {
+        if (isNearTop) onRevealTabBars()
+    }
+
+    // Khi người dùng hạ bàn phím ảo (nút Back / mũi tên ẩn IME) -> giải phóng focus gọn gàng
+    var wasImeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isImeVisible) {
+        if (wasImeVisible && !isImeVisible) {
+            focusManager.clearFocus(force = true)
+            focusedEntryKey = null
+            isNoteFocused = false
+        }
+        wasImeVisible = isImeVisible
+    }
 
     val summary = remember(activeSession.entries) {
         AdminReportAnalyticsEngine.calculateAuditSummary(activeSession.entries)
@@ -521,6 +703,44 @@ private fun StocktakeSessionSection(
         }
     }
 
+    // Tự động cuộn thẻ SKU đang nhập (bao gồm ô số, ô lý do & chip lý do nhanh) lên rõ ràng phía trên bàn phím
+    val focusedIndexInList = remember(focusedEntryKey, filteredEntries) {
+        val k = focusedEntryKey ?: return@remember -1
+        val idx = filteredEntries.indexOfFirst { stocktakeEntryKey(it) == k }
+        if (idx >= 0) idx + 1 else -1 // +1 do item 0 là session_search_filter
+    }
+    val focusedEntryHasVariance = remember(focusedEntryKey, filteredEntries) {
+        val k = focusedEntryKey ?: return@remember false
+        (filteredEntries.firstOrNull { stocktakeEntryKey(it) == k }?.variance ?: 0) != 0
+    }
+    LaunchedEffect(focusedEntryKey, isImeVisible, focusedEntryHasVariance) {
+        if (focusedEntryKey != null && focusedIndexInList >= 0 && isImeVisible) {
+            delay(180)
+            val layoutInfo = listState.layoutInfo
+            val targetItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusedIndexInList }
+            val viewportEnd = layoutInfo.viewportEndOffset
+            val needsScroll = targetItem == null ||
+                (targetItem.offset + targetItem.size > viewportEnd - 12) ||
+                targetItem.offset < 0
+            if (needsScroll) {
+                listState.animateScrollToItem(
+                    index = focusedIndexInList,
+                    scrollOffset = 0
+                )
+            }
+        }
+    }
+
+    val noteItemIndex = remember(filteredEntries.size) {
+        if (filteredEntries.isEmpty()) 2 else filteredEntries.size + 1
+    }
+    LaunchedEffect(isNoteFocused, isImeVisible) {
+        if (isNoteFocused && isImeVisible) {
+            delay(180)
+            listState.animateScrollToItem(index = noteItemIndex, scrollOffset = 0)
+        }
+    }
+
     fun updateEntry(key: String, transform: (StocktakeEntryInput) -> StocktakeEntryInput, rawTextOverride: String? = null, clearRawOverride: Boolean = false) {
         val nextEntries = activeSession.entries.map { e ->
             if (stocktakeEntryKey(e) == key) transform(e) else e
@@ -533,7 +753,7 @@ private fun StocktakeSessionSection(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Bảng tóm tắt trực tiếp (Sticky)
+        // Bảng tóm tắt trực tiếp (Gọn gàng, tiết kiệm tối đa chiều dọc màn hình)
         Surface(
             color = Color.White,
             shadowElevation = 1.dp,
@@ -542,40 +762,58 @@ private fun StocktakeSessionSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = "Phiên kiểm kê: ${activeSession.scopeLabel}",
-                            fontSize = 13.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = ReportInkPrimary,
+                            lineHeight = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Chênh lệch ròng: ${formatSignedPairs(summary.totalVarianceQty)} (${formatSignedVnd(summary.totalVarianceValue)})",
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
+                            lineHeight = 14.sp,
                             color = when {
                                 summary.totalVarianceQty < 0 -> ReportRed
                                 summary.totalVarianceQty > 0 -> ReportBlue
                                 else -> ReportGreen
-                            }
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    TextButton(
-                        onClick = onRequestCloseSession,
-                        enabled = !isCommittingAudit,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ReportRedBg,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !isCommittingAudit) { onRequestCloseSession() }
                     ) {
-                        Text("Hủy phiên", fontSize = 12.sp, color = ReportRed, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Hủy phiên",
+                            fontSize = 11.5.sp,
+                            color = ReportRed,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
                     }
                 }
 
@@ -593,36 +831,27 @@ private fun StocktakeSessionSection(
         HorizontalDivider(color = ReportCardBorder)
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(
+                start = 14.dp,
+                end = 14.dp,
+                top = 8.dp,
+                bottom = if (isImeVisible) 28.dp else 10.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "session_search_filter") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CompactSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Tìm nhanh SKU, tên giày, màu, size...", fontSize = 13.sp, maxLines = 1) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = if (searchQuery.isNotEmpty()) {
-                            {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Xóa", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        } else null,
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        placeholder = "Tìm nhanh SKU, tên giày, màu, size..."
                     )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         val chips = listOf(
                             "ALL" to "Tất cả (${activeSession.entries.size})",
@@ -632,11 +861,11 @@ private fun StocktakeSessionSection(
                         chips.forEach { (code, label) ->
                             val isSel = rowFilter == code
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = if (isSel) ReportInkPrimary else Color.White,
                                 border = BorderStroke(1.dp, if (isSel) ReportInkPrimary else ReportCardBorder),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .clickable { rowFilter = code }
                             ) {
                                 Text(
@@ -644,7 +873,9 @@ private fun StocktakeSessionSection(
                                     fontSize = 11.5.sp,
                                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSel) Color.White else ReportInkSecondary,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
                         }
@@ -664,254 +895,80 @@ private fun StocktakeSessionSection(
                     }
                 }
             } else {
-                items(filteredEntries, key = { stocktakeEntryKey(it) }) { entry ->
+                itemsIndexed(filteredEntries, key = { _, e -> stocktakeEntryKey(e) }) { _, entry ->
                     val entryKey = stocktakeEntryKey(entry)
                     val displayInput = activeSession.rawInputsByKey[entryKey] ?: entry.actualStock.toString()
-                    val v = entry.variance
-                    val (badgeText, badgeBg, badgeFg) = when {
-                        v == 0 -> Triple("Khớp tồn", ReportGreenBg, ReportGreen)
-                        v < 0 -> Triple("Thiếu $v (${formatSignedVnd(entry.varianceValue)})", ReportRedBg, ReportRed)
-                        else -> Triple("Thừa +$v (${formatSignedVnd(entry.varianceValue)})", ReportBlueBg, ReportBlue)
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.White,
-                        border = BorderStroke(
-                            width = if (v != 0) 1.5.dp else 1.dp,
-                            color = when {
-                                v < 0 -> Color(0xFFFCA5A5)
-                                v > 0 -> Color(0xFF93C5FD)
-                                else -> ReportCardBorder
+                    StocktakeEntryCard(
+                        entry = entry,
+                        displayInput = displayInput,
+                        isCommittingAudit = isCommittingAudit,
+                        onFocusChangedForCard = { focused ->
+                            if (focused) {
+                                focusedEntryKey = entryKey
+                                isNoteFocused = false
+                            } else if (focusedEntryKey == entryKey) {
+                                focusedEntryKey = null
                             }
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                    Text(
-                                        text = entry.productName,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = ReportInkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "SKU: ${entry.sku.ifBlank { entry.variantId }} • ${entry.color} • Size ${entry.size}",
-                                        fontSize = 11.5.sp,
-                                        color = ReportInkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Tồn hệ thống: ${entry.systemStock} đôi • Đơn giá: ${formatVnd(entry.unitPrice)}",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = ReportInkSecondary
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(badgeBg)
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = badgeText,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = badgeFg,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-
-                            // Bộ nhập số lượng đếm thực tế (- / Input số / + / Khớp nhanh)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "Thực tế:",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ReportInkSecondary
-                                )
-
-                                FilledTonalButton(
-                                    onClick = {
-                                        val nextVal = (entry.actualStock - 1).coerceAtLeast(0)
-                                        updateEntry(
-                                            key = entryKey,
-                                            transform = { it.copy(actualStock = nextVal) },
-                                            clearRawOverride = true
-                                        )
-                                    },
-                                    enabled = !isCommittingAudit && entry.actualStock > 0,
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = Color(0xFFF3F4F6),
-                                        contentColor = ReportInkPrimary
-                                    ),
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Text("−", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                                }
-
-                                OutlinedTextField(
-                                    value = displayInput,
-                                    onValueChange = { raw ->
-                                        val digits = raw.filter { it.isDigit() }.take(5)
-                                        val parsed = digits.toIntOrNull() ?: 0
-                                        updateEntry(
-                                            key = entryKey,
-                                            transform = { it.copy(actualStock = parsed) },
-                                            rawTextOverride = digits
-                                        )
-                                    },
-                                    singleLine = true,
-                                    enabled = !isCommittingAudit,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    textStyle = LocalTextStyle.current.copy(
-                                        textAlign = TextAlign.Center,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 15.sp
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = Color.White,
-                                        unfocusedContainerColor = Color.White
-                                    ),
-                                    modifier = Modifier.width(84.dp)
-                                )
-
-                                FilledTonalButton(
-                                    onClick = {
-                                        val nextVal = (entry.actualStock + 1).coerceAtMost(99999)
-                                        updateEntry(
-                                            key = entryKey,
-                                            transform = { it.copy(actualStock = nextVal) },
-                                            clearRawOverride = true
-                                        )
-                                    },
-                                    enabled = !isCommittingAudit,
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = Color(0xFFF3F4F6),
-                                        contentColor = ReportInkPrimary
-                                    ),
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Text("+", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                                }
-
-                                Spacer(modifier = Modifier.weight(1f))
-
-                                if (v != 0) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color(0xFFF3F4F6),
-                                        border = BorderStroke(1.dp, Color(0xFFD1D5DB)),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable(enabled = !isCommittingAudit) {
-                                                updateEntry(
-                                                    key = entryKey,
-                                                    transform = { it.copy(actualStock = it.systemStock, reason = "") },
-                                                    clearRawOverride = true
-                                                )
-                                            }
-                                    ) {
-                                        Text(
-                                            text = "Khớp",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ReportInkPrimary,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Nếu có chênh lệch -> hiển thị nhập lý do + chip lý do nhanh
-                            if (v != 0) {
-                                OutlinedTextField(
-                                    value = entry.reason,
-                                    onValueChange = { reasonText ->
-                                        updateEntry(
-                                            key = entryKey,
-                                            transform = { it.copy(reason = reasonText) }
-                                        )
-                                    },
-                                    placeholder = { Text("Ghi chú lý do lệch tồn...", fontSize = 12.sp) },
-                                    singleLine = true,
-                                    enabled = !isCommittingAudit,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    items(QUICK_AUDIT_REASONS) { reasonChip ->
-                                        val isSelReason = entry.reason.trim() == reasonChip
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (isSelReason) ReportInkPrimary else Color(0xFFF9FAFB),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (isSelReason) ReportInkPrimary else ReportCardBorder
-                                            ),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable(enabled = !isCommittingAudit) {
-                                                    updateEntry(
-                                                        key = entryKey,
-                                                        transform = { it.copy(reason = reasonChip) }
-                                                    )
-                                                }
-                                        ) {
-                                            Text(
-                                                text = reasonChip,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = if (isSelReason) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelReason) Color.White else ReportInkSecondary,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        },
+                        onDecrement = {
+                            val nextVal = (entry.actualStock - 1).coerceAtLeast(0)
+                            updateEntry(
+                                key = entryKey,
+                                transform = { it.copy(actualStock = nextVal) },
+                                clearRawOverride = true
+                            )
+                        },
+                        onIncrement = {
+                            val nextVal = (entry.actualStock + 1).coerceAtMost(99999)
+                            updateEntry(
+                                key = entryKey,
+                                transform = { it.copy(actualStock = nextVal) },
+                                clearRawOverride = true
+                            )
+                        },
+                        onRawInputChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(5)
+                            val parsed = digits.toIntOrNull() ?: 0
+                            updateEntry(
+                                key = entryKey,
+                                transform = { it.copy(actualStock = parsed) },
+                                rawTextOverride = digits
+                            )
+                        },
+                        onMatchQuick = {
+                            updateEntry(
+                                key = entryKey,
+                                transform = { it.copy(actualStock = it.systemStock, reason = "") },
+                                clearRawOverride = true
+                            )
+                        },
+                        onReasonChange = { reasonText ->
+                            updateEntry(
+                                key = entryKey,
+                                transform = { it.copy(reason = reasonText) }
+                            )
                         }
-                    }
+                    )
                 }
             }
 
-            // Ô ghi chú chung của phiếu kiểm kê
+            // Ô ghi chú chung của phiếu kiểm kê (hỗ trợ BringIntoView khi mở bàn phím)
             item(key = "session_note_box") {
+                val noteBringIntoView = remember { BringIntoViewRequester() }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.dp, ReportCardBorder),
-                    modifier = Modifier.fillMaxWidth()
+                    color = if (isNoteFocused) Color(0xFFF8FAFF) else Color.White,
+                    border = BorderStroke(
+                        width = if (isNoteFocused) 2.dp else 1.dp,
+                        color = if (isNoteFocused) ReportBlue else ReportCardBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(noteBringIntoView)
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedTextField(
                             value = activeSession.note,
@@ -921,8 +978,23 @@ private fun StocktakeSessionSection(
                             singleLine = false,
                             maxLines = 3,
                             enabled = !isCommittingAudit,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { state ->
+                                    isNoteFocused = state.isFocused
+                                    if (state.isFocused) {
+                                        focusedEntryKey = null
+                                        scope.launch {
+                                            delay(150)
+                                            noteBringIntoView.bringIntoView()
+                                            delay(220)
+                                            noteBringIntoView.bringIntoView()
+                                        }
+                                    }
+                                }
                         )
 
                         Row(
@@ -961,47 +1033,379 @@ private fun StocktakeSessionSection(
             }
         }
 
-        // Thanh hành động chốt phiếu cố định ở đáy
-        Surface(
-            color = Color.White,
-            shadowElevation = 6.dp,
-            modifier = Modifier.fillMaxWidth()
+        // Thanh hành động chốt phiếu gọn ở đáy — tự động ẩn mượt khi mở bàn phím để nhường trọn màn hình cho ô nhập
+        AnimatedVisibility(
+            visible = !isImeVisible,
+            enter = expandVertically(
+                animationSpec = tween(durationMillis = 180),
+                expandFrom = Alignment.Bottom
+            ) + fadeIn(animationSpec = tween(durationMillis = 150)),
+            exit = shrinkVertically(
+                animationSpec = tween(durationMillis = 160),
+                shrinkTowards = Alignment.Bottom
+            ) + fadeOut(animationSpec = tween(durationMillis = 120))
         ) {
-            Button(
-                onClick = onRequestCommitConfirm,
-                enabled = !isCommittingAudit && activeSession.entries.isNotEmpty(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (activeSession.autoBalanceStock) ReportGreen else ReportInkPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .height(48.dp)
+            Surface(
+                color = Color.White,
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                if (isCommittingAudit) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Đang chốt phiếu...", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                } else {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (activeSession.autoBalanceStock) {
-                            "Chốt phiếu & Cân bằng kho (${summary.discrepancyCount} lệch)"
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Button(
+                        onClick = onRequestCommitConfirm,
+                        enabled = !isCommittingAudit && activeSession.entries.isNotEmpty(),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (activeSession.autoBalanceStock) ReportGreen else ReportInkPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        if (isCommittingAudit) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Đang chốt phiếu...", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                         } else {
-                            "Chốt biên bản đối chiếu (${summary.discrepancyCount} lệch)"
-                        },
-                        fontWeight = FontWeight.ExtraBold,
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (activeSession.autoBalanceStock) {
+                                    "Chốt & Cân bằng kho (${summary.discrepancyCount} lệch)"
+                                } else {
+                                    "Chốt biên bản (${summary.discrepancyCount} lệch)"
+                                },
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StocktakeEntryCard(
+    entry: StocktakeEntryInput,
+    displayInput: String,
+    isCommittingAudit: Boolean,
+    onFocusChangedForCard: (Boolean) -> Unit,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    onRawInputChange: (String) -> Unit,
+    onMatchQuick: () -> Unit,
+    onReasonChange: (String) -> Unit
+) {
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+
+    var isStockFocused by remember { mutableStateOf(false) }
+    var isReasonFocused by remember { mutableStateOf(false) }
+    val isCardFocused = isStockFocused || isReasonFocused
+
+    LaunchedEffect(isCardFocused) {
+        onFocusChangedForCard(isCardFocused)
+    }
+
+    fun requestCardIntoView() {
+        scope.launch {
+            delay(130)
+            bringIntoViewRequester.bringIntoView()
+            delay(220)
+            bringIntoViewRequester.bringIntoView()
+        }
+    }
+
+    val v = entry.variance
+    val (badgeText, badgeBg, badgeFg) = when {
+        v == 0 -> Triple("Khớp tồn", ReportGreenBg, ReportGreen)
+        v < 0 -> Triple("Thiếu $v (${formatSignedVnd(entry.varianceValue)})", ReportRedBg, ReportRed)
+        else -> Triple("Thừa +$v (${formatSignedVnd(entry.varianceValue)})", ReportBlueBg, ReportBlue)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(13.dp),
+        color = if (isCardFocused) Color(0xFFF8FAFF) else Color.White,
+        border = BorderStroke(
+            width = if (isCardFocused) 2.dp else if (v != 0) 1.5.dp else 1.dp,
+            color = when {
+                isCardFocused -> ReportBlue
+                v < 0 -> Color(0xFFFCA5A5)
+                v > 0 -> Color(0xFF93C5FD)
+                else -> ReportCardBorder
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = entry.productName,
                         fontSize = 13.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = ReportInkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = "SKU: ${entry.sku.ifBlank { entry.variantId }} • ${entry.color} • Size ${entry.size}",
+                        fontSize = 11.sp,
+                        color = ReportInkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Tồn hệ thống: ${entry.systemStock} đôi • Đơn giá: ${formatVnd(entry.unitPrice)}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ReportInkSecondary
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(badgeBg)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = badgeFg,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            // Bộ nhập số lượng đếm thực tế đồng đều chiều cao 38dp (- / Input số / + / Khớp nhanh)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    text = "Thực tế:",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ReportInkSecondary
+                )
+
+                FilledTonalButton(
+                    onClick = onDecrement,
+                    enabled = !isCommittingAudit && entry.actualStock > 0,
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color(0xFFF3F4F6),
+                        contentColor = ReportInkPrimary
+                    ),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Text("−", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                }
+
+                // Ô nhập số gọn 38dp khớp tuyệt đối chiều cao với nút - và +
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = Color.White,
+                    border = BorderStroke(
+                        width = if (isStockFocused) 1.5.dp else 1.dp,
+                        color = if (isStockFocused) ReportBlue else Color(0xFFD1D5DB)
+                    ),
+                    modifier = Modifier
+                        .width(76.dp)
+                        .height(38.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BasicTextField(
+                            value = displayInput,
+                            onValueChange = onRawInputChange,
+                            singleLine = true,
+                            enabled = !isCommittingAudit,
+                            textStyle = TextStyle(
+                                textAlign = TextAlign.Center,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                                color = ReportInkPrimary
+                            ),
+                            cursorBrush = SolidColor(ReportBlue),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { state ->
+                                    isStockFocused = state.isFocused
+                                    if (state.isFocused) {
+                                        requestCardIntoView()
+                                    }
+                                }
+                        )
+                    }
+                }
+
+                FilledTonalButton(
+                    onClick = onIncrement,
+                    enabled = !isCommittingAudit,
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color(0xFFF3F4F6),
+                        contentColor = ReportInkPrimary
+                    ),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Text("+", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (v != 0) {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = Color(0xFFF3F4F6),
+                        border = BorderStroke(1.dp, Color(0xFFD1D5DB)),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable(enabled = !isCommittingAudit, onClick = onMatchQuick)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Khớp",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ReportInkPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Nếu có chênh lệch -> ô nhập lý do gọn 38dp + dải chip lý do nhanh
+            if (v != 0) {
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = Color.White,
+                    border = BorderStroke(
+                        width = if (isReasonFocused) 1.5.dp else 1.dp,
+                        color = if (isReasonFocused) ReportBlue else Color(0xFFD1D5DB)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (entry.reason.isEmpty()) {
+                            Text(
+                                text = "Ghi chú lý do lệch tồn...",
+                                fontSize = 12.sp,
+                                color = ReportInkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = entry.reason,
+                            onValueChange = onReasonChange,
+                            singleLine = true,
+                            enabled = !isCommittingAudit,
+                            textStyle = TextStyle(
+                                fontSize = 12.5.sp,
+                                color = ReportInkPrimary,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(ReportBlue),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { state ->
+                                    isReasonFocused = state.isFocused
+                                    if (state.isFocused) {
+                                        requestCardIntoView()
+                                    }
+                                }
+                        )
+                    }
+                }
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(QUICK_AUDIT_REASONS) { reasonChip ->
+                        val isSelReason = entry.reason.trim() == reasonChip
+                        Surface(
+                            shape = RoundedCornerShape(13.dp),
+                            color = if (isSelReason) ReportInkPrimary else Color(0xFFF9FAFB),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelReason) ReportInkPrimary else ReportCardBorder
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(13.dp))
+                                .clickable(enabled = !isCommittingAudit) {
+                                    onReasonChange(reasonChip)
+                                }
+                        ) {
+                            Text(
+                                text = reasonChip,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (isSelReason) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelReason) Color.White else ReportInkSecondary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1013,17 +1417,25 @@ private fun StartStocktakeSetupCard(
     brands: List<Brand>,
     categories: List<Category>,
     isStartingSession: Boolean,
+    bottomNavInset: Dp,
+    onRevealTabBars: () -> Unit,
     onStartSession: (scopeType: String, scopeFilterId: String?, scopeLabel: String) -> Unit
 ) {
+    val scrollState = rememberScrollState()
+    val isNearTop by remember { derivedStateOf { scrollState.value <= 12 } }
+    LaunchedEffect(isNearTop) {
+        if (isNearTop) onRevealTabBars()
+    }
     var selectedScopeType by remember { mutableStateOf("ALL") } // ALL, BRAND, CATEGORY, LOW_STOCK
     var selectedBrandId by remember(brands) { mutableStateOf(brands.firstOrNull()?.brandId ?: "") }
     var selectedCategoryId by remember(categories) { mutableStateOf(categories.firstOrNull()?.categoryId ?: "") }
 
+    val lowThreshold = AdminReportAnalyticsEngine.LOW_STOCK_SKU_THRESHOLD
     val scopeOptions = listOf(
         "ALL" to "Toàn kho",
         "BRAND" to "Theo Hãng",
         "CATEGORY" to "Theo Danh mục",
-        "LOW_STOCK" to "Hàng sắp hết (≤10)"
+        "LOW_STOCK" to "Hàng sắp hết (≤$lowThreshold)"
     )
 
     val resolvedFilterId = when (selectedScopeType) {
@@ -1040,7 +1452,7 @@ private fun StartStocktakeSetupCard(
             val cName = categories.find { it.categoryId == selectedCategoryId }?.name ?: selectedCategoryId
             "Danh mục $cName"
         }
-        "LOW_STOCK" -> "Hàng sắp hết (≤10 đôi)"
+        "LOW_STOCK" -> "Hàng sắp hết (≤$lowThreshold đôi)"
         else -> "Toàn kho"
     }
 
@@ -1053,8 +1465,8 @@ private fun StartStocktakeSetupCard(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .verticalScroll(scrollState)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottomNavInset),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Surface(
@@ -1254,20 +1666,25 @@ private fun AuditStatPill(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .height(44.dp)
+            .clip(RoundedCornerShape(9.dp))
             .background(bg)
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = label,
             fontSize = 9.5.sp,
+            lineHeight = 12.sp,
             color = fg.copy(alpha = 0.85f),
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
         Text(
             text = value,
             fontSize = 11.5.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.ExtraBold,
             color = fg,
             maxLines = 1,
@@ -1284,11 +1701,22 @@ private fun AuditStatPill(
 private fun AuditHistorySection(
     auditHistory: List<InventoryAudit>,
     isLoadingHistory: Boolean,
+    bottomNavInset: Dp,
+    onRevealTabBars: () -> Unit,
     onInspectAudit: (InventoryAudit) -> Unit,
     onSaveAuditCsv: (InventoryAudit) -> Unit,
     onShareAuditCsv: (InventoryAudit) -> Unit
 ) {
     val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("vi-VN")) }
+    val listState = rememberLazyListState()
+    val isNearTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 12
+        }
+    }
+    LaunchedEffect(isNearTop) {
+        if (isNearTop) onRevealTabBars()
+    }
 
     when {
         isLoadingHistory -> {
@@ -1314,8 +1742,9 @@ private fun AuditHistorySection(
         }
         else -> {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + bottomNavInset),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(auditHistory, key = { it.auditId.ifBlank { it.auditCode } }) { audit ->

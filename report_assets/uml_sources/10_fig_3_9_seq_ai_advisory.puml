@@ -1,0 +1,84 @@
+@startuml
+title Hình 3.9: Biểu đồ tuần tự chức năng tư vấn ngữ nghĩa bằng Gemini AI, dự phòng đa tầng và hậu kiểm
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+autonumber
+skinparam participantBackgroundColor #FFFFFF
+skinparam participantBorderColor #1E293B
+skinparam sequenceLifeLineBorderColor #475569
+skinparam sequenceGroupBackgroundColor #F8FAFC
+skinparam sequenceGroupBorderColor #334155
+
+actor "Khách hàng" as User
+participant "ChatViewModel" as VM
+participant "ChatRepository" as Repo
+participant "CatalogQueryAnalyzer" as CQA
+database "Cloud Firestore" as FS
+participant "Firebase AI Logic\n(Google Gemini 3.x)" as AI
+
+User -> VM : Nhập câu hỏi (hoặc ghim sản phẩm đang xem)
+activate VM
+VM -> Repo : sendMessage() & processAiResponse()
+activate Repo
+
+Repo -> FS : Lưu tin nhắn khách & tạo tin AI (PROCESSING)
+activate FS
+FS --> Repo : Xác nhận lưu thành công
+deactivate FS
+
+par Nạp song song dữ liệu Grounding thực tế
+  Repo -> FS : fetchCatalogWithVariants() (48 mẫu / 270 biến thể)
+  activate FS
+  FS --> Repo : Danh mục sản phẩm & tồn kho biến thể
+  deactivate FS
+else
+  Repo -> FS : Đọc Voucher đang mở, Hãng, Danh mục & SP ghim
+  activate FS
+  FS --> Repo : Dữ liệu Voucher, Hãng, Danh mục thực tế
+  deactivate FS
+end
+
+Repo -> CQA : buildSystemInstruction() + Sliding Window (12 tin)
+activate CQA
+CQA --> Repo : System Prompt kho thật + yêu cầu JSON
+deactivate CQA
+
+Repo -> AI : Gọi tuần tự (ThinkingLevel.LOW, 25s):\ngemini-3.5-flash-lite -> 3.5-flash -> 3.8-flash
+activate AI
+AI --> Repo : Phản hồi JSON hoặc Lỗi / Timeout
+deactivate AI
+
+alt Gemini phản hồi JSON hợp lệ
+  Repo -> CQA : parseStructuredAiOutput()
+  activate CQA
+  CQA --> Repo : Kết quả đã phân tách
+  deactivate CQA
+else Mất mạng / Quá hạn mức / JSON lỗi
+  Repo -> CQA : analyze() (bộ phân tích nội bộ 13 ý định)
+  activate CQA
+  CQA --> Repo : Kết quả tư vấn từ kho thật
+  deactivate CQA
+end
+
+Repo -> CQA : postValidateResult() (loại mã giả/DISABLED, nhãn hết hàng)
+activate CQA
+CQA --> Repo : CatalogAnalysisResult đã hậu kiểm
+deactivate CQA
+
+Repo -> FS : Kiểm tra chats.mode == AI & cập nhật tin COMPLETED
+activate FS
+FS --> VM : Đồng bộ thời gian thực (SnapshotListener)
+deactivate FS
+deactivate Repo
+
+VM --> User : Hiển thị tư vấn, thẻ giày giá gốc Firestore & "Vì sao AI đề xuất?"
+deactivate VM
+@enduml

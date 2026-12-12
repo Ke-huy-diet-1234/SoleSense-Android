@@ -557,7 +557,8 @@ class AdminReportAnalyticsEngineTest {
         val variantsByProduct = mapOf(
             "p_active" to listOf(
                 Variant(variantId = "v_ok", stock = 15, price = 2_000_000.0, status = "ACTIVE"),          // 30M sellable
-                Variant(variantId = "v_low", stock = 4, price = 2_000_000.0, status = "ACTIVE"),          // 8M sellable, low stock
+                Variant(variantId = "v_normal", stock = 4, price = 2_000_000.0, status = "ACTIVE"),       // 8M sellable, > 3 nên không cảnh báo
+                Variant(variantId = "v_low", stock = 3, price = 2_000_000.0, status = "ACTIVE"),          // 6M sellable, low stock (<= 3)
                 Variant(variantId = "v_zero", stock = 0, price = 2_000_000.0, status = "OUT_OF_STOCK"),   // 0M, out of stock
                 Variant(variantId = "v_dis", stock = 5, price = 2_000_000.0, status = "DISABLED")         // 10M physical only
             ),
@@ -575,10 +576,10 @@ class AdminReportAnalyticsEngineTest {
             timeZone = vnTimeZone
         )
 
-        assertEquals(27, report.totalStockPairs)
-        assertEquals(5, report.totalVariantsCount)
-        assertEquals(51_000_000.0, report.inventoryValuation, 0.01)
-        assertEquals(38_000_000.0, report.sellableInventoryValuation, 0.01)
+        assertEquals(30, report.totalStockPairs)
+        assertEquals(6, report.totalVariantsCount)
+        assertEquals(57_000_000.0, report.inventoryValuation, 0.01)
+        assertEquals(44_000_000.0, report.sellableInventoryValuation, 0.01)
         assertEquals(1, report.lowStockVariantsCount)
         assertEquals(1, report.outOfStockVariantsCount)
     }

@@ -1,0 +1,56 @@
+@startuml
+title Hình 3.2: Biểu đồ hoạt động quy trình AI tư vấn ngữ nghĩa, ghim sản phẩm và hậu kiểm
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #1E293B
+skinparam ActivityDiamondBackgroundColor #F8FAFC
+skinparam ActivityDiamondBorderColor #1E293B
+skinparam SwimlaneBorderColor #334155
+skinparam SwimlaneTitleBackgroundColor #F1F5F9
+
+|Khách hàng|
+start
+:Nhập câu hỏi tự nhiên\n(hoặc bấm nút Chat từ trang chi tiết sản phẩm);
+
+|ChatRepository & CatalogQueryAnalyzer|
+:Lưu tin nhắn khách hàng & tạo tin AI\ntrạng thái PROCESSING;
+
+|Cloud Firestore & Gemini AI|
+:Nạp song song 48 mẫu giày, 270 biến thể,\nmã giảm giá, hãng, danh mục & đối chiếu SP ghim;
+
+|ChatRepository & CatalogQueryAnalyzer|
+:Dựng System Prompt kho thật + 12 tin gần nhất\n(Sliding Window) + ràng buộc đầu ra JSON;
+
+|Cloud Firestore & Gemini AI|
+:Gọi Firebase AI Logic (ThinkingLevel.LOW, timeout 25s):\ngemini-3.5-flash-lite -> 3.5-flash -> 3.8-flash;
+
+if (Gemini trả về JSON hợp lệ?) then (Có)
+  |ChatRepository & CatalogQueryAnalyzer|
+  :Phân tách JSON (reply, recommendations,\nexplanations, suggestedQuestions);
+else (Mất mạng / Quá hạn mức / JSON lỗi)
+  |ChatRepository & CatalogQueryAnalyzer|
+  :Chạy bộ phân tích cục bộ CatalogQueryAnalyzer\n(13 nhóm ý định & bảng size EU 36–45 trên kho thật);
+endif
+
+|ChatRepository & CatalogQueryAnalyzer|
+:Hậu kiểm chống ảo giác (Post-Validation):\nloại bỏ mã giả / DISABLED, gắn nhãn hết hàng;
+
+if (Phòng chat vẫn ở chế độ AI?) then (Không - đã sang CSKH)
+  :Đổi tin chờ sang CANCELLED\n(không chèn ngang nhân viên);
+  stop
+else (Đúng - chế độ AI)
+  :Cập nhật tin AI hoàn tất (COMPLETED)\nlên Cloud Firestore;
+  |Khách hàng|
+  :Xem câu trả lời, thẻ giày giá thật từ Firestore,\nhộp thoại "Vì sao AI đề xuất?" & chip gợi ý;
+  stop
+endif
+@enduml

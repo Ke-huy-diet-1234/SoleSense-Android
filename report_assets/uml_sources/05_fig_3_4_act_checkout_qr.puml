@@ -1,0 +1,71 @@
+@startuml
+title Hình 3.4: Biểu đồ hoạt động quy trình đặt hàng, thẩm định mã giảm giá 9 bước và thanh toán COD / VietQR
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #1E293B
+skinparam ActivityDiamondBackgroundColor #F8FAFC
+skinparam ActivityDiamondBorderColor #1E293B
+skinparam SwimlaneBorderColor #334155
+skinparam SwimlaneTitleBackgroundColor #F1F5F9
+
+|Khách hàng|
+start
+:Chọn sản phẩm, địa chỉ giao hàng\nvà phương thức vận chuyển;
+if (Áp dụng mã giảm giá?) then (Có)
+  |Checkout & OrderRepository|
+  :Thẩm định Voucher 9 bước (VoucherScopeRules):\nhiệu lực, phạm vi hãng/danh mục, giá trị tối thiểu, lượt dùng;
+  if (Mã hợp lệ?) then (Không)
+    |Khách hàng|
+    :Hiển thị lý do không đủ điều kiện;
+  else (Hợp lệ)
+    |Checkout & OrderRepository|
+    :Tính mức giảm & tổng tiền thanh toán;
+  endif
+else (Không)
+endif
+
+|Khách hàng|
+:Chọn COD hoặc Chuyển khoản VietQR và bấm "Đặt hàng";
+
+|Cloud Firestore & Quản trị viên|
+:Chạy Transaction nguyên tử (READ-before-WRITE):\nkiểm tra stock, trạng thái SP & hạn mức Voucher;
+if (Đủ tồn kho & Voucher hợp lệ?) then (Không)
+  |Khách hàng|
+  :Báo hết hàng / mã hết lượt (không tạo đơn, không âm kho);
+  stop
+else (Đủ điều kiện)
+  |Cloud Firestore & Quản trị viên|
+  :Trừ kho biến thể, ghi inventory_logs (SALE),\nlưu đơn hàng (Historical Snapshot);
+  if (Phương thức thanh toán?) then (COD)
+    :Ghi nhận lượt dùng Voucher (usedCount + 1)\nvà tạo đơn trạng thái PENDING;
+    |Khách hàng|
+    :Hiển thị Đặt hàng thành công;
+    stop
+  else (VietQR)
+    |Cloud Firestore & Quản trị viên|
+    :Tạm giữ chỗ Voucher (reservedCount + 1),\ntạo bản ghi Payment (hạn 5 phút) & sinh mã VietQR;
+    |Khách hàng|
+    :Quét mã chuyển khoản (đếm ngược 5 phút theo Wall-Clock);
+    if (Thanh toán thành công trong 5 phút?) then (Quá 5 phút / Hủy)
+      |Cloud Firestore & Quản trị viên|
+      :Chạy Transaction hủy lũy đẳng: hoàn kho,\ntrả reservedCount & ghi log hoàn kho;
+      stop
+    else (Admin duyệt / Xác nhận hợp lệ)
+      |Cloud Firestore & Quản trị viên|
+      :Chuyển Payment = SUCCESS, Order = CONFIRMED,\nchuyển reservedCount -> usedCount;
+      |Khách hàng|
+      :Màn hình tự nhảy sang Đặt hàng thành công;
+      stop
+    endif
+  endif
+endif
+@enduml

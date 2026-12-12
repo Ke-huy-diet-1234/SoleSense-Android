@@ -1,0 +1,74 @@
+@startwbs
+title Hình 3.6: Sơ đồ phân rã chức năng hệ thống SoleSense (BFD)
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+<style>
+wbsDiagram {
+  Shadowing 0
+  node {
+    BackgroundColor #FFFFFF
+    LineColor #1E293B
+    LineThickness 1.2
+    Shadowing 0
+  }
+  rootNode {
+    BackgroundColor #F1F5F9
+    FontStyle bold
+    FontSize 14
+  }
+  :depth(1) {
+    BackgroundColor #F8FAFC
+    FontStyle bold
+  }
+}
+</style>
+
+* HỆ THỐNG ỨNG DỤNG DI ĐỘNG SOLESENSE
+** 1. Xác thực & Phân quyền
+*** Đăng ký & Đăng nhập Email
+*** Đăng nhập Google & Facebook
+*** Quên mật khẩu & Hồ sơ cá nhân
+*** Phân luồng 4 vai trò (RBAC)
+*** Thu hồi phiên khóa tức thì (BLOCKED)
+** 2. Cửa hàng & Khám phá
+*** Trang chủ (Banner, Hãng, Thịnh hành)
+*** Khám phá & Tìm kiếm không dấu (SQLite)
+*** Bộ lọc đa tiêu chí & Nhãn sản phẩm
+*** Chi tiết giày, chọn Màu × Size & Đo cỡ chân
+*** Danh sách yêu thích đồng bộ
+** 3. AI Tư vấn & Chuyển giao CSKH
+*** Chat AI Gemini 3.x gắn kho thực tế
+*** Ghim ngữ cảnh sản phẩm vào Chat
+*** Giải thích "Vì sao AI đề xuất?" (3 căn cứ)
+*** Dự phòng cục bộ CatalogQueryAnalyzer
+*** Chuyển giao 1–1 sang nhân viên CSKH
+** 4. Giỏ hàng, Voucher & Đặt hàng
+*** Giỏ hàng đồng bộ tồn kho thời gian thực
+*** Thẩm định Voucher 9 bước theo phạm vi
+*** Đặt hàng COD nguyên tử (Transaction)
+*** Thanh toán VietQR giữ chỗ 5 phút
+*** Quản lý sổ địa chỉ giao hàng
+** 5. Đơn hàng & Hậu mãi khép kín
+*** Theo dõi tiến trình đơn hàng
+*** Hủy đơn & Hoàn tiền VietQR
+*** Đánh giá kèm ảnh (Cloudinary)
+*** Đổi hàng (giữ chỗ 7 ngày) & Trả hàng
+*** Xác nhận 2 chiều & Khiếu nại
+** 6. Trung tâm Hỗ trợ (CSKH)
+*** Hàng chờ & Nhận phiếu 1–1 (Transaction)
+*** Chat 2 chiều kèm tra cứu đơn & kho
+*** Phản hồi / Ẩn-Hiện đánh giá
+*** Duyệt Đổi/Trả & Kiểm định kho QC 3 nhánh
+*** Chế độ Xem cửa hàng chỉ đọc
+** 7. Quản trị hệ thống (Admin)
+*** Dashboard KPI & Top bán chạy thực
+*** Quản lý đơn hàng, duyệt QR & Giải ngân hoàn tiền
+*** Quản lý 48 mẫu, 270 biến thể & Tồn kho
+*** Quản lý Voucher & Chiến dịch Push (7 kênh)
+*** Quản lý tài khoản & Phân quyền
+*** Kiểm kê kho (Cách A) & Xuất báo cáo CSV
+@endwbs

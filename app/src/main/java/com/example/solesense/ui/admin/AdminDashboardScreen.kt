@@ -1,35 +1,46 @@
 package com.example.solesense.ui.admin
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import com.example.solesense.R
-import com.example.solesense.data.repository.ProductRepository
-import com.example.solesense.model.order.Order
-import com.example.solesense.model.support.ReturnRequest
 import com.example.solesense.model.user.User
 import com.example.solesense.push.PushNavigationBus
+import com.example.solesense.repository.AdminReportAnalyticsEngine
 import com.example.solesense.repository.AdminReportRepository
+import com.example.solesense.repository.DateRangeMillis
 import com.example.solesense.repository.RealTopProductSummary
 import com.example.solesense.utils.DatabaseSeeder
 import com.example.solesense.ui.admin.notification.AdminNotificationManagementScreen
@@ -37,9 +48,10 @@ import com.example.solesense.ui.admin.ops.AdminCustomerOpsScreen
 import com.example.solesense.ui.admin.order.AdminOrderManagementScreen
 import com.example.solesense.ui.admin.product.AdminProductManagementScreen
 import com.example.solesense.ui.admin.report.AdminInventoryReportScreen
+import com.example.solesense.ui.admin.report.formatCompactVnd
 import com.example.solesense.ui.admin.voucher.AdminVoucherManagementScreen
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.tasks.await
+import com.example.solesense.ui.product.ProductDetailScreen
+import com.example.solesense.ui.product.ProductDetailViewModel
 import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Locale
@@ -53,6 +65,27 @@ fun AdminDashboardScreen(
     var activeSubScreen by rememberSaveable { mutableStateOf<String?>(null) } // "VOUCHER", "ORDER", "NOTIFICATION", "PRODUCT", "OPS", "REPORT"
     var activeOrderInitialFilter by rememberSaveable { mutableStateOf("ALL") }
     var activeOpsInitialTab by rememberSaveable { mutableStateOf("USERS") }
+    // Ngăn xếp xem trước màn hình chi tiết sản phẩm (giữ nguyên trạng thái tab/scroll phía sau khi nhấn Back)
+    var previewProductStack by rememberSaveable(
+        stateSaver = listSaver(
+            save = { it },
+            restore = { it }
+        )
+    ) { mutableStateOf<List<String>>(emptyList()) }
+
+    fun openProductPreview(productId: String) {
+        val cleanId = productId.trim()
+        if (cleanId.isBlank()) return
+        if (previewProductStack.lastOrNull() != cleanId) {
+            previewProductStack = previewProductStack + cleanId
+        }
+    }
+
+    fun popProductPreview() {
+        if (previewProductStack.isNotEmpty()) {
+            previewProductStack = previewProductStack.dropLast(1)
+        }
+    }
 
     // Lắng nghe Deep-Link khi Admin bấm vào Thông báo màn hình (FCM)
     val pendingPushNav by PushNavigationBus.pendingNavigation.collectAsState()
@@ -93,14 +126,16 @@ fun AdminDashboardScreen(
         }
     }
 
-    // Số liệu thống kê thực tế tải trực tiếp từ Firestore (Không dùng số liệu giả!)
+    // Số liệu thống kê thực tế tải trực tiếp qua AdminReportAnalyticsEngine (đồng nhất 100% với Tab Báo cáo!)
     var isLoadingStats by remember { mutableStateOf(true) }
     var totalOrdersCount by remember { mutableStateOf(0) }
     var todayOrdersCount by remember { mutableStateOf(0) }
     var pendingOrdersCount by remember { mutableStateOf(0) }
     var pendingRefundCount by remember { mutableStateOf(0) }
     var cancelledOrdersCount by remember { mutableStateOf(0) }
-    var confirmedRevenue by remember { mutableStateOf(0.0) }
+    var netRevenue by remember { mutableStateOf(0.0) }
+    var grossCollected by remember { mutableStateOf(0.0) }
+    var refundedAmount by remember { mutableStateOf(0.0) }
     var totalOrderValue by remember { mutableStateOf(0.0) }
     var activeProductsCount by remember { mutableStateOf(0) }
     var lowStockProductsCount by remember { mutableStateOf(0) }
@@ -117,92 +152,83 @@ fun AdminDashboardScreen(
             // Tự động bổ sung danh mục chuẩn mới nhất (48 mẫu) nếu Firestore chưa cập nhật
             runCatching { DatabaseSeeder().ensureRichCatalogSeeded() }
 
-            val db = FirebaseFirestore.getInstance()
-            val ordersSnap = db.collection("orders").get().await()
-            val orders = ordersSnap.documents.mapNotNull { doc ->
-                doc.toObject(Order::class.java)?.copy(orderId = doc.id)
-            }
+            val bundle = AdminReportRepository().loadFullReportBundle(forceRefresh = false).getOrNull()
+            if (bundle != null) {
+                val allTimeReport = AdminReportAnalyticsEngine.computeBusinessReport(
+                    bundle = bundle,
+                    rangeMillis = DateRangeMillis(null, null)
+                )
+                val orders = bundle.orders
+                val returnRequests = bundle.returnRequests
 
-            val startOfToday = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
+                val startOfToday = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
 
-            totalOrdersCount = orders.size
-            todayOrdersCount = orders.count { it.createdAt.toDate().time >= startOfToday }
-            cancelledOrdersCount = orders.count { it.orderStatus.uppercase() == "CANCELLED" }
-            pendingRefundCount = orders.count {
-                it.orderStatus.uppercase() == "CANCELLED" &&
-                    it.paymentStatus.uppercase() in setOf(
-                        "REFUND_PENDING",
+                totalOrdersCount = orders.size
+                todayOrdersCount = orders.count { it.createdAt.toDate().time >= startOfToday }
+                cancelledOrdersCount = orders.count { it.orderStatus.uppercase() == "CANCELLED" }
+                pendingRefundCount = orders.count {
+                    it.orderStatus.uppercase() == "CANCELLED" &&
+                        it.paymentStatus.uppercase() in setOf(
+                            "REFUND_PENDING",
+                            "AWAITING_BANK_INFO",
+                            "READY_FOR_REFUND",
+                            "REFUND_SENT",
+                            "REFUND_DISPUTED"
+                        )
+                }
+                pendingOrdersCount = orders.count {
+                    it.orderStatus.uppercase() in setOf("PENDING", "AWAITING_PAYMENT")
+                }
+
+                // Đồng nhất 100% số liệu tài chính & kho thực với AdminInventoryReportScreen (kỳ Tất cả)
+                totalOrderValue = allTimeReport.gmv
+                grossCollected = allTimeReport.grossCollected
+                refundedAmount = allTimeReport.refundedAmount
+                netRevenue = allTimeReport.netRevenue
+                totalStockPairs = allTimeReport.totalStockPairs
+
+                val activeProds = bundle.products.filter { it.status.uppercase() != "DISABLED" }
+                activeProductsCount = activeProds.size
+                lowStockProductsCount = activeProds.count { prod ->
+                    val realProdStock = bundle.variantsByProductId[prod.productId]
+                        ?.sumOf { it.stock.coerceAtLeast(0) }
+                        ?: prod.totalStockQuantity.coerceAtLeast(0)
+                    realProdStock <= 10
+                }
+
+                pendingReturnCount = returnRequests.count {
+                    it.status.ifBlank { "PENDING" }.uppercase() in setOf(
+                        "PENDING",
+                        "APPROVED",
+                        "ITEM_RECEIVED",
+                        "INSPECTED_PASSED",
                         "AWAITING_BANK_INFO",
                         "READY_FOR_REFUND",
                         "REFUND_SENT",
-                        "REFUND_DISPUTED"
+                        "REFUND_DISPUTED",
+                        "EXCHANGE_SHIPPING",
+                        "EXCHANGE_DISPUTED"
                     )
-            }
-            pendingOrdersCount = orders.count {
-                it.orderStatus.uppercase() in setOf("PENDING", "AWAITING_PAYMENT")
-            }
+                }
 
-            // Quy tắc tính doanh thu chuẩn:
-            // - Không tính đơn CANCELLED hoặc RETURNED (đã hoàn tiền)
-            // - Doanh thu thực nhận chỉ tính đơn đã thanh toán (SUCCESS/PAID) hoặc đã giao thành công (DELIVERED/COMPLETED/EXCHANGED)
-            val nonCancelledOrders = orders.filter {
-                it.orderStatus.uppercase() !in setOf("CANCELLED", "RETURNED")
+                topSellingProducts = allTimeReport.topSellingProducts.take(3)
             }
-            totalOrderValue = nonCancelledOrders.sumOf { it.totalAmount }
-            confirmedRevenue = nonCancelledOrders.filter { o ->
-                o.paymentStatus.uppercase() in setOf("SUCCESS", "PAID") ||
-                        o.orderStatus.uppercase() in setOf("DELIVERED", "COMPLETED", "EXCHANGED")
-            }.sumOf { it.totalAmount }
-
-            val allProds = ProductRepository().getAllProductsForAdmin().getOrDefault(emptyList())
-            val activeProds = allProds.filter { it.status.uppercase() != "DISABLED" }
-            activeProductsCount = activeProds.size
-            lowStockProductsCount = activeProds.count { it.totalStockQuantity <= 10 }
-            totalStockPairs = activeProds.sumOf { it.totalStockQuantity }
-
-            val returnsSnap = db.collection("returnRequests").get().await()
-            val returnRequests = returnsSnap.documents.mapNotNull { doc ->
-                doc.toObject(ReturnRequest::class.java)?.copy(returnId = doc.id)
-            }
-            pendingReturnCount = returnRequests.count {
-                it.status.ifBlank { "PENDING" }.uppercase() in setOf(
-                    "PENDING",
-                    "APPROVED",
-                    "ITEM_RECEIVED",
-                    "INSPECTED_PASSED",
-                    "AWAITING_BANK_INFO",
-                    "READY_FOR_REFUND",
-                    "REFUND_SENT",
-                    "REFUND_DISPUTED",
-                    "EXCHANGE_SHIPPING",
-                    "EXCHANGE_DISPUTED"
-                )
-            }
-
-            // 100% doanh số thật từ orders/{oid}/items (đã trừ hàng hoàn trả, bỏ qua Product.totalSoldCount mẫu)
-            topSellingProducts = AdminReportRepository()
-                .fetchRealTopSellingProducts(
-                    orders = orders,
-                    products = allProds,
-                    returnRequests = returnRequests,
-                    limit = 3
-                )
-                .getOrDefault(emptyList())
         } catch (_: Exception) {}
         isLoadingStats = false
     }
 
-    BackHandler(enabled = activeSubScreen != null) {
+    BackHandler(enabled = activeSubScreen != null && previewProductStack.isEmpty()) {
         activeSubScreen = null
         activeOpsInitialTab = "USERS"
         activeOrderInitialFilter = "ALL"
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     when (activeSubScreen) {
         "VOUCHER" -> {
             AdminVoucherManagementScreen(onBackClick = { activeSubScreen = null })
@@ -244,7 +270,8 @@ fun AdminDashboardScreen(
                 adminUid = user.userId,
                 adminName = user.fullName.ifBlank { user.email.ifBlank { "Administrator" } },
                 currentUserRole = user.role.ifBlank { "ADMIN" },
-                onBackClick = { activeSubScreen = null }
+                onBackClick = { activeSubScreen = null },
+                onOpenProduct = { productId -> openProductPreview(productId) }
             )
         }
         else -> {
@@ -355,61 +382,102 @@ fun AdminDashboardScreen(
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 4 hàng tổng quan toàn chiều rộng (Khoa học, không cắt chữ, khớp 100% với Tab Báo cáo!)
             item {
                 val cancelRate = if (totalOrdersCount > 0) {
                     (cancelledOrdersCount * 100) / totalOrdersCount
                 } else 0
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    AdminStatCard(
-                        title = "Tổng đơn hàng",
-                        value = if (isLoadingStats) "..." else "$totalOrdersCount đơn",
-                        subtitle = "+$todayOrdersCount hôm nay • Hủy: $cancelRate%",
-                        accentColor = Color(0xFF1E88E5),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { activeSubScreen = "ORDER" }
-                    )
-                    AdminStatCard(
-                        title = "Doanh thu thực nhận",
-                        value = if (isLoadingStats) "..." else "${numFormat.format(confirmedRevenue.toLong())}\u00A0₫",
-                        subtitle = "Tổng đặt: ${numFormat.format(totalOrderValue.toLong())}\u00A0₫",
-                        accentColor = Color(0xFF2E7D32),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { activeSubScreen = "ORDER" }
-                    )
-                }
-            }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Hàng 1: Doanh thu thuần (Hero nổi bật — bấm mở Tab Báo cáo thực tế)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { activeSubScreen = "REPORT" }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Doanh thu thuần (Toàn thời gian)",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF4B5563)
+                                )
+                                Text(
+                                    text = "Chi tiết →",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF1D4ED8)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (isLoadingStats) "..." else "${numFormat.format(netRevenue.toLong())}\u00A0₫",
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (netRevenue < 0.0) Color(0xFFDC2626) else Color(0xFF15803D),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (isLoadingStats) {
+                                    "Đang tổng hợp từ chứng từ thực..."
+                                } else {
+                                    "Đã thu: ${formatCompactVnd(grossCollected)} • Hoàn: ${formatCompactVnd(refundedAmount)} • Tổng đặt: ${formatCompactVnd(totalOrderValue)}"
+                                },
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF6B7280),
+                                lineHeight = 16.sp
+                            )
+                        }
 
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AdminStatCard(
-                        title = "Sản phẩm đang bán",
-                        value = if (isLoadingStats) "..." else "$activeProductsCount mẫu",
-                        subtitle = "Tổng kho: $totalStockPairs đôi • Sắp hết: $lowStockProductsCount",
-                        accentColor = Color(0xFFF57C00),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { activeSubScreen = "PRODUCT" }
-                    )
-                    AdminStatCard(
-                        title = "Đơn chờ xử lý / QR",
-                        value = if (isLoadingStats) "..." else "$pendingOrdersCount đơn",
-                        subtitle = "Chờ hoàn tiền: $pendingRefundCount • Đổi/trả: $pendingReturnCount",
-                        accentColor = Color(0xFFE53935),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
+                        HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 1.dp)
+
+                        // Hàng 2: Tổng đơn hàng
+                        AdminMetricRow(
+                            title = "Tổng đơn hàng",
+                            subtitle = "+$todayOrdersCount hôm nay • Tỷ lệ hủy: $cancelRate%",
+                            value = if (isLoadingStats) "..." else "$totalOrdersCount đơn",
+                            accentColor = Color(0xFF1E88E5),
+                            onClick = { activeSubScreen = "ORDER" }
+                        )
+
+                        HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 1.dp)
+
+                        // Hàng 3: Đơn chờ xử lý / VietQR
+                        AdminMetricRow(
+                            title = "Đơn chờ xử lý / VietQR",
+                            subtitle = "Chờ hoàn tiền: $pendingRefundCount • Yêu cầu đổi/trả: $pendingReturnCount",
+                            value = if (isLoadingStats) "..." else "$pendingOrdersCount đơn",
+                            accentColor = Color(0xFFE53935),
+                            onClick = {
                                 activeOrderInitialFilter = if (pendingRefundCount > 0 && pendingOrdersCount == 0) "REFUND_PENDING" else "ALL"
                                 activeSubScreen = "ORDER"
                             }
-                    )
+                        )
+
+                        HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 1.dp)
+
+                        // Hàng 4: Kho sản phẩm đang bán
+                        AdminMetricRow(
+                            title = "Sản phẩm đang bán",
+                            subtitle = "Tổng kho thực: ${numFormat.format(totalStockPairs)} đôi • Sắp hết: $lowStockProductsCount mẫu",
+                            value = if (isLoadingStats) "..." else "$activeProductsCount mẫu",
+                            accentColor = Color(0xFFF57C00),
+                            onClick = { activeSubScreen = "PRODUCT" }
+                        )
+                    }
                 }
             }
 
@@ -457,17 +525,18 @@ fun AdminDashboardScreen(
                         shape = RoundedCornerShape(16.dp),
                         color = Color.White,
                         border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { activeSubScreen = "REPORT" }
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { activeSubScreen = "REPORT" }
+                                    .padding(vertical = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -494,12 +563,23 @@ fun AdminDashboardScreen(
                                     text = "Chưa có doanh số phát sinh từ đơn hàng thực tế (đã loại bỏ số liệu mẫu). Chạm để mở Báo cáo & Kiểm kê kho.",
                                     fontSize = 12.sp,
                                     color = Color(0xFF6B7280),
-                                    lineHeight = 17.sp
+                                    lineHeight = 17.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { activeSubScreen = "REPORT" }
+                                        .padding(vertical = 2.dp)
                                 )
                             } else {
                                 topSellingProducts.forEachIndexed { idx, p ->
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable(enabled = p.productId.isNotBlank()) {
+                                                openProductPreview(p.productId)
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 5.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -524,14 +604,25 @@ fun AdminDashboardScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        Text(
-                                            text = "Bán thực: ${p.soldPairs} • Kho: ${p.currentStock}",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF15803D),
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Bán thực: ${p.soldPairs} • Kho: ${p.currentStock}",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF15803D),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Xem sản phẩm",
+                                                tint = Color(0xFF9CA3AF),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -623,52 +714,136 @@ fun AdminDashboardScreen(
     }
         }
     }
+
+    // Lớp phủ xem nhanh ProductDetailScreen ở chế độ chỉ xem (ADMIN) — giữ nguyên 100% trạng thái màn Báo cáo / Kiểm kê phía dưới
+    val currentPreviewProductId = previewProductStack.lastOrNull()
+    if (!currentPreviewProductId.isNullOrBlank()) {
+        AdminProductPreviewOverlay(
+            productId = currentPreviewProductId,
+            onBackClick = { popProductPreview() },
+            onRelatedProductClick = { relatedId -> openProductPreview(relatedId) },
+            onReturnToDashboard = if (activeSubScreen == null) {
+                { previewProductStack = emptyList() }
+            } else {
+                null
+            }
+        )
+    }
+    }
 }
 
 @Composable
-private fun AdminStatCard(
-    title: String,
-    value: String,
-    subtitle: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier
+private fun AdminProductPreviewOverlay(
+    productId: String,
+    onBackClick: () -> Unit,
+    onRelatedProductClick: (String) -> Unit,
+    onReturnToDashboard: (() -> Unit)?
 ) {
+    val context = LocalContext.current
+    val previewViewModelStore = remember(productId) { ViewModelStore() }
+    val previewOwner = remember(previewViewModelStore) {
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = previewViewModelStore
+        }
+    }
+    DisposableEffect(previewViewModelStore) {
+        onDispose {
+            previewViewModelStore.clear()
+        }
+    }
+
+    val detailViewModel = remember(previewOwner, productId) {
+        ViewModelProvider(
+            owner = previewOwner,
+            factory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val handle = SavedStateHandle().apply {
+                        set("productId", productId)
+                    }
+                    return ProductDetailViewModel(handle) as T
+                }
+            }
+        )[ProductDetailViewModel::class.java]
+    }
+
+    BackHandler(onBack = onBackClick)
+
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = Color.White,
-        shadowElevation = 2.dp
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures { /* Chặn chạm xuyên xuống màn quản trị phía dưới */ }
+            },
+        color = Color.White
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        ProductDetailScreen(
+            viewModel = detailViewModel,
+            onBackClick = onBackClick,
+            onCartClick = {},
+            onSearchClick = {
+                Toast.makeText(
+                    context,
+                    "Đang xem nhanh sản phẩm từ Quản trị — bấm Quay lại để về màn trước",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onNavigateToCheckout = {},
+            onNavigateToAuth = {},
+            onNavigateToChat = null,
+            onRelatedProductClick = onRelatedProductClick,
+            onReturnToRoleDashboard = onReturnToDashboard
+        )
+    }
+}
+
+@Composable
+private fun AdminMetricRow(
+    title: String,
+    subtitle: String,
+    value: String,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = Color(0xFF757575),
-                    fontWeight = FontWeight.Medium
-                )
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    color = accentColor,
-                    fontSize = 18.sp
-                ),
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF1F2937),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = Color(0xFF9E9E9E),
-                    lineHeight = 14.sp
-                ),
+                fontSize = 11.5.sp,
+                color = Color(0xFF6B7280),
+                lineHeight = 15.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
+        Text(
+            text = value,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = accentColor,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 

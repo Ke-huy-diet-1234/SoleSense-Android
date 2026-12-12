@@ -1,0 +1,72 @@
+@startuml
+title Hình 3.7: Kiến trúc phần mềm phía ứng dụng – Mô hình MVVM kết hợp tầng Repository (UDF)
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam componentBackgroundColor #FFFFFF
+skinparam componentBorderColor #1E293B
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #334155
+
+package "1. Tầng Giao diện\n(Jetpack Compose + Material 3)" as L1 {
+  [MainScreen & AppNavHost\n(Phân luồng 4 vai trò, BackHandler)] as Nav
+  [Màn hình Khách hàng\n(Home, Explore, Detail, Cart, Checkout, Chat, Orders)] as CUI
+  [Màn hình CSKH & Quản trị\n(SupportDashboard, AdminDashboard, 6 phân hệ Admin)] as AUI
+  [Thành phần dùng chung\n(ProductCard, VietQR Dialog, Charts Canvas, Sheets)] as Comp
+}
+
+package "2. Tầng Trạng thái\n(ViewModel & StateFlow)" as L2 {
+  [AuthViewModel & UserSessionManager\n(Realtime SnapshotListener)] as VMAuth
+  [HomeViewModel & ProductDetailViewModel] as VMStore
+  [CheckoutViewModel\n(Wall-Clock QR 5p, Voucher 9 bước)] as VMCheck
+  [ChatViewModel\n(Sliding Window, Handoff Cancel)] as VMChat
+}
+
+package "3. Tầng Nghiệp vụ & Kho dữ liệu\n(Repository + Pure Kotlin Rules)" as L3 {
+  [ProductRepository, CartRepository,\nFavoriteRepository, AddressRepository] as R1
+  [OrderRepository (22 Transactions)\n& VoucherRepository (VoucherScopeRules)] as R2
+  [ChatRepository & CatalogQueryAnalyzer\n(Pure Kotlin, 13 ý định, Hậu kiểm)] as R3
+  [AdminReportRepository &\nAdminReportAnalyticsEngine (CSV UTF-8 BOM)] as R4
+  [NotificationRepository, ReviewRepository,\nPushDispatchClient & CsvExportHelper] as R5
+}
+
+package "4. Nguồn dữ liệu\n(Đám mây & Cục bộ)" as L4 {
+  database "Cloud Firestore\n(17 root + 7 subcollections,\n678 dòng RBAC Rules)" as D1
+  [Firebase Auth, AI Logic\n(Gemini 3.5/3.8 Flash), App Check, FCM] as D2
+  [Push Relay (Vercel), Cloudinary,\nVietQR API, GitHub CDN] as D3
+  database "SQLite (SearchHistoryDatabase)\n& SharedPreferences" as D4
+}
+
+Nav --> VMAuth : Sự kiện UI
+CUI --> VMStore
+CUI --> VMCheck
+CUI --> VMChat
+AUI --> R4 : Trực tiếp / State
+Comp ..> CUI
+
+VMAuth --> R5 : Đồng bộ FCM
+VMStore --> R1
+VMCheck --> R2
+VMChat --> R3
+
+R1 --> D1
+R2 --> D1
+R3 --> D1
+R3 --> D2
+R4 --> D1
+R5 --> D2
+R5 --> D3
+R1 --> D4
+
+L2 ..> L1 : StateFlow (UDF)
+D1 ..> L3 : Realtime Snapshot
+@enduml

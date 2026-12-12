@@ -252,7 +252,7 @@ class AdminReportRepository {
                     val safeSysStock = variant.stock.coerceAtLeast(0)
                     if (normScope == "LOW_STOCK") {
                         if (variant.status.trim().uppercase(Locale.ROOT) == "DISABLED") continue
-                        if (safeSysStock > 10) continue
+                        if (safeSysStock > AdminReportAnalyticsEngine.LOW_STOCK_SKU_THRESHOLD) continue
                     }
                     entries.add(
                         StocktakeEntryInput(

@@ -1688,19 +1688,34 @@ private fun TypingDotsAnimation() {
 }
 
 /**
- * Chuyển đổi cú pháp **in đậm** của AI sang AnnotatedString hiển thị đẹp mắt trên Compose
+ * Chuyển đổi cú pháp **in đậm**, *in nghiêng* và `mã` của AI sang AnnotatedString hiển thị sạch trên Compose
  */
 private fun parseMarkdownBold(text: String): AnnotatedString {
+    val tokenRegex = Regex("""\*\*(.+?)\*\*|\*([^\s*][^*]*?[^\s*]|[^\s*])\*|`([^`]+)`""")
     return buildAnnotatedString {
-        val parts = text.split("**")
-        parts.forEachIndexed { index, part ->
-            if (index % 2 == 1) {
-                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
-                    append(part)
-                }
-            } else {
-                append(part)
+        var cursor = 0
+        for (match in tokenRegex.findAll(text)) {
+            if (match.range.first > cursor) {
+                append(text.substring(cursor, match.range.first))
             }
+            val boldText = match.groups[1]?.value
+            val italicText = match.groups[2]?.value
+            val codeText = match.groups[3]?.value
+            when {
+                boldText != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(boldText)
+                }
+                italicText != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                    append(italicText)
+                }
+                codeText != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                    append(codeText)
+                }
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) {
+            append(text.substring(cursor))
         }
     }
 }

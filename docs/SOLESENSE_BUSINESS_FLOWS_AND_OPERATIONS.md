@@ -2,7 +2,7 @@
 
 - **Mục đích sử dụng:** Tài liệu chuẩn hóa phục vụ **Chương 3 (Phân tích & thiết kế hệ thống)** và **Chương 4 (Hiện thực hóa & kiểm chứng nghiệp vụ)** của báo cáo đồ án tốt nghiệp (`CDTN_SoleSense_HoanChinh.docx`).
 - **Đơn vị biên soạn & kiểm chứng:** Neon (`Primary Leader — Tổng hợp kiến trúc & ánh xạ`), Carbon (`Heavy Flows & Security`), Hydrogen (`Light Flows, v11 Diffs & Diagrams`).
-- **Chuẩn đối chiếu mã nguồn (`v11`):** Kho mã nguồn `d:\SoleSense` hiện hành (`140` tệp Kotlin chính + `4` bộ Unit Test JVM, **48 mẫu giày**, **270 biến thể Màu × Size** [*47 từ 13 mẫu gốc + 223 từ 35 mẫu mới*], **7 thương hiệu**, **4 danh mục**, **11 mã voucher**, **8 từ khóa seed SQLite** `MAX_HISTORY_COUNT = 15`, **25 khối `db.runTransaction`** [`OrderRepository`: 22, `ProductRepository`: 2, `ChatRepository`: 1], **667 dòng `firestore.rules`**, **16 root collections + 7 subcollections + 1 bảng SQLite cục bộ**).
+- **Chuẩn đối chiếu mã nguồn (`v11`):** Kho mã nguồn `d:\SoleSense` hiện hành (`147` tệp Kotlin chính + `5` bộ Unit Test JVM (`93/93` PASS), **48 mẫu giày**, **270 biến thể Màu × Size** [*47 từ 13 mẫu gốc + 223 từ 35 mẫu mới*], **7 thương hiệu**, **4 danh mục**, **11 mã voucher**, **8 từ khóa seed SQLite** `MAX_HISTORY_COUNT = 15`, **25 khối `db.runTransaction`** [`OrderRepository`: 22, `ProductRepository`: 2, `ChatRepository`: 1], **680 dòng `firestore.rules`**, **17 root collections + 7 subcollections + 1 bảng SQLite cục bộ**).
 
 ---
 
@@ -11,9 +11,9 @@
 ### 0.1. Kiến trúc 3 tầng & hệ sinh thái dịch vụ tích hợp
 
 1. **Tầng trình diễn (`Presentation — Jetpack Compose + Material 3`):** Giao diện phản ứng theo luồng dữ liệu một chiều (**UDF — Unidirectional Data Flow**), điều hướng tập trung tại `MainScreen` (`AppNavHost`) kết hợp `PushNavigationBus` và tách luồng hiển thị theo 4 vai trò.
-2. **Tầng nghiệp vụ & miền (`Domain / Pure Kotlin Rules`):** Bao gồm các mô-đun thuần Kotlin hoàn toàn tách khỏi Android/Firebase SDK để kiểm thử đơn vị siêu tốc trên JVM (**73/73 ca PASS** trong **`0.289s`**): `CatalogQueryAnalyzer` (2.613 dòng, 13 nhóm ý định AI), `OrderFlowRules` (phân quyền hậu mãi, tính hoàn tiền Prorated, kiểm tra hợp lệ đổi/hủy/duyệt QR), `VoucherScopeRules` (khớp phạm vi `BRAND`/`CATEGORY`/`PRODUCT`), `CampaignEligibilityRules` (chặn gửi hồi tố chiến dịch cũ trước lúc đăng ký và lọc `NEW_CUSTOMER`) và `ProductMapper` (chuẩn hóa NFD tiếng Việt không dấu).
+2. **Tầng nghiệp vụ & miền (`Domain / Pure Kotlin Rules`):** Bao gồm các mô-đun thuần Kotlin hoàn toàn tách khỏi Android/Firebase SDK để kiểm thử đơn vị siêu tốc trên JVM (**93/93 ca PASS** trong **`0.289s`**): `CatalogQueryAnalyzer` (2.613 dòng, 13 nhóm ý định AI), `OrderFlowRules` (phân quyền hậu mãi, tính hoàn tiền Prorated, kiểm tra hợp lệ đổi/hủy/duyệt QR), `VoucherScopeRules` (khớp phạm vi `BRAND`/`CATEGORY`/`PRODUCT`), `CampaignEligibilityRules` (chặn gửi hồi tố chiến dịch cũ trước lúc đăng ký và lọc `NEW_CUSTOMER`) và `ProductMapper` (chuẩn hóa NFD tiếng Việt không dấu).
 3. **Tầng dữ liệu & hạ tầng (`Data & Serverless BaaS`):**
-   - **Firebase Ecosystem:** Firebase Auth (Email/Password, Google Credential Manager, Facebook OAuth), Firebase App Check (`DebugAppCheckProvider` / `PlayIntegrity`), Cloud Firestore (Realtime Snapshot + `25` Atomic Transaction + `667` dòng `firestore.rules`), Firebase AI Logic (`gemini-3.5-flash-lite` -> `gemini-3.5-flash` -> `gemini-3.8-flash`, `ThinkingLevel.LOW`).
+   - **Firebase Ecosystem:** Firebase Auth (Email/Password, Google Credential Manager, Facebook OAuth), Firebase App Check (`DebugAppCheckProvider` / `PlayIntegrity`), Cloud Firestore (Realtime Snapshot + `25` Atomic Transaction + `680` dòng `firestore.rules`), Firebase AI Logic (`gemini-3.5-flash-lite` -> `gemini-3.5-flash` -> `gemini-3.8-flash`, `ThinkingLevel.LOW`).
    - **Dịch vụ vệ tinh:** Push Relay Server Node.js trên Vercel (`https://solesense-pearl.vercel.app/api/push` — Firebase Admin FCM HTTP v1 Data-Only High Priority), Cloudinary (`hbxjrmsz` / `solesense_unsigned`) lưu ảnh đánh giá/đổi trả/biên lai, VietQR QuickLink (`MB-0336281812`), GitHub CDN (`solesense-assets` banner & 7 avatar), và **SQLite cục bộ** (`solesense_search_history.db`).
 
 ### 0.2. Ma trận phân quyền 4 vai trò (`Guest`, `CUSTOMER`, `SUPPORT`, `ADMIN`)
@@ -23,7 +23,7 @@
 | **`Guest`** | `AppAuthSessionState.Guest` (chưa đăng nhập Firebase Auth) | Cửa hàng công khai (`Home`, `Explore`, `ProductDetail`, `SizeGuide`, tìm kiếm SQLite `0ms`) | Xem catalog 48 mẫu; lưu ý định `PendingProductAuthAction` & bật `LoginRequiredDialog` khi chạm Giỏ, Mua ngay, Yêu thích, Chat *(trừ lỗ hổng UX `NA-04` tại mục `"Thông báo của tôi"` trên `ProfileScreen`)*. |
 | **`CUSTOMER`** | `Authenticated` (`role = "CUSTOMER"`, `status = "ACTIVE"`) | Đầy đủ 5 tab (`Home`, `Explore`, `Cart`, `Chat`, `Profile`), `Checkout`, `MyOrders`, `TrackOrder`, `Notification` | Tư vấn AI & ghim sản phẩm, chuyển nhân viên CSKH, đặt đơn COD / VietQR 5p, đánh giá Cloudinary tối đa 4 ảnh, gửi Đổi/Trả trong 7 ngày (2–5 ảnh), nhập STK và xác nhận nhận tiền hoàn / nhận hàng đổi 2 chiều. |
 | **`SUPPORT`** | `Authenticated` (`role = "SUPPORT"`, `status = "ACTIVE"`) | `SupportDashboardScreen` (hàng chờ 3 tab + Live Chat CSKH) + `AdminCustomerOpsScreen` (mở khóa 2 tab `Đánh giá` & `Đổi / trả`) + *Chế độ Xem cửa hàng chỉ đọc* | Tiếp nhận phiếu 1–1 (`staffAssignTicketTransaction`), tra cứu đơn/tồn kho ngay trong sheet chat, phản hồi/ẩn/hiện đánh giá, duyệt đổi trả, nhập QC kho 3 nhánh, xuất giao đôi đổi; **bị UI và `firestore.rules` cấm tuyệt đối chạm tab `Người dùng` và 7 trường tài chính hoàn tiền**. |
-| **`ADMIN`** | `Authenticated` (`role = "ADMIN"`, `status = "ACTIVE"`) | `AdminDashboardScreen` + đủ 5 màn hình quản trị (`Đơn hàng`, `Sản phẩm`, `Voucher`, `Thông báo/Chiến dịch`, `Người dùng/Đánh giá/Đổi trả`) + *Chế độ Xem cửa hàng chỉ đọc* | Toàn quyền vận hành + tài chính: đồng bộ catalog `v11`, nhập/điều chỉnh tồn kho (`STOCK_IN`/`MANUAL_ADJUSTMENT`), duyệt thanh toán VietQR, thực hiện giải ngân hoàn tiền kèm biên lai (`REFUND_SENT`), phân quyền & khóa tài khoản `BLOCKED` (chặn tự hạ quyền chính mình). |
+| **`ADMIN`** | `Authenticated` (`role = "ADMIN"`, `status = "ACTIVE"`) | `AdminDashboardScreen` + đủ 6 màn hình quản trị (`Đơn hàng`, `Sản phẩm`, `Voucher`, `Thông báo/Chiến dịch`, `Người dùng/Đánh giá/Đổi trả`, `Kiểm kê kho & Báo cáo CSV`) + *Chế độ Xem cửa hàng chỉ đọc* | Toàn quyền vận hành + tài chính: đồng bộ catalog `v11`, nhập/điều chỉnh tồn kho (`STOCK_IN`/`MANUAL_ADJUSTMENT`), kiểm kê kho thực tế Cách A (`AUDIT_ADJUSTMENT`, biên bản bất biến `inventoryAudits`), xuất báo cáo CSV `UTF-8 BOM`, duyệt thanh toán VietQR, giải ngân hoàn tiền kèm biên lai (`REFUND_SENT`), phân quyền & khóa tài khoản `BLOCKED`. |
 
 ### 0.3. Tổng hợp 09 thay đổi mới nhất của bản nâng cấp `v11` (chưa commit)
 
@@ -34,8 +34,8 @@
 5. **`ExploreScreen.kt`:** Mở rộng trần bộ lọc giá `RangeSlider` từ `0..6.000.000đ` (`steps = 11`) lên **`0..7.000.000đ` (`steps = 13`)**.
 6. **`ProductMapper.kt`:** Mở rộng từ điển từ khóa tìm kiếm tiếng Việt cho 48 dòng giày mới và các môn thể thao.
 7. **`SearchHistoryDatabase.kt`:** Nâng danh sách `initialKeywords` khởi tạo sẵn từ 6 lên **8 từ khóa** đại diện đủ 7 hãng (giữ `LIMIT 15`, `@Synchronized`).
-8. **`SoleSenseBusinessLogicTest.kt` & `CampaignEligibilityRules.kt`:** Kiểm chứng toàn vẹn 48 mẫu `v11`, lọc điều kiện chiến dịch theo `createdAt`/`NEW_CUSTOMER` và ẩn ngay chiến dịch đã xóa, nâng tổng Unit Test lên **73/73 PASS (`0.289s`)**.
-9. **`docs/DATABASE_GUIDE.md` & báo cáo đồ án:** Đã đồng bộ hoàn chỉnh số liệu `v11` (`48` mẫu, `270` biến thể, `3` trường `config/catalog`, `8` từ khóa SQLite, `667` dòng `firestore.rules`, `140` tệp Kotlin).
+8. **`SoleSenseBusinessLogicTest.kt` & `CampaignEligibilityRules.kt`:** Kiểm chứng toàn vẹn 48 mẫu `v11`, lọc điều kiện chiến dịch theo `createdAt`/`NEW_CUSTOMER` và ẩn ngay chiến dịch đã xóa, nâng tổng Unit Test lên **93/93 PASS (`0.289s`)**.
+9. **`docs/DATABASE_GUIDE.md` & báo cáo đồ án:** Đã đồng bộ hoàn chỉnh số liệu `v11` (`48` mẫu, `270` biến thể, `3` trường `config/catalog`, `8` từ khóa SQLite, `680` dòng `firestore.rules`, `140` tệp Kotlin).
 
 ### 0.4. Bảng ánh xạ 14 biểu đồ PNG có sẵn (`d:\SoleSense\report_assets\diagrams\`)
 
@@ -197,7 +197,7 @@ flowchart TD
     CheckProfile -->|"Đã hoàn thiện"| StorefrontCustomer
 
     CheckRole -->|"ADMIN"| CheckPreviewAdmin{"previewCustomerStorefront?"}
-    CheckPreviewAdmin -->|"false"| AdminDash["AdminDashboardScreen (Thống kê thật + 5 phân hệ)"]
+    CheckPreviewAdmin -->|"false"| AdminDash["AdminDashboardScreen (Thống kê thật + 6 phân hệ)"]
     AdminDash -->|"Bấm Xem giao diện cửa hàng"| EnablePreview["Đặt previewCustomerStorefront = true"]
 
     CheckRole -->|"SUPPORT"| CheckPreviewSupport{"previewCustomerStorefront?"}
@@ -772,19 +772,19 @@ flowchart TD
 
 ---
 
-## 10. LUỒNG `L10` — VẬN HÀNH BACKOFFICE, HỒ SƠ CÁ NHÂN, SỔ CÁI `INVENTORYLOG` 10 LOẠI, THÔNG BÁO CHỐNG TRÙNG & BẢO MẬT `FIRESTORE.RULES`
+## 10. LUỒNG `L10` — VẬN HÀNH BACKOFFICE, HỒ SƠ CÁ NHÂN, SỔ CÁI `INVENTORYLOG` 11 LOẠI, KIỂM KÊ KHO CÁCH A & XUẤT CSV, THÔNG BÁO CHỐNG TRÙNG & BẢO MẬT `FIRESTORE.RULES`
 
 ### 10.1. Phân hệ vận hành Backoffice, Hồ sơ & Hộp thư (`L10` — Phần giao diện & quản trị)
 
-1. **Bảng điều khiển Quản trị & 5 phân hệ (`AdminDashboardScreen.kt:44-630`):**
-   - Nạp KPI thực tế mỗi lần quay về Dashboard (`LaunchedEffect(activeSubScreen)` tại `:105-178`): kiểm tra `ensureRichCatalogSeeded()`, đọc `orders`, `products`, `returnRequests` tính **Tổng đơn / Hôm nay / Tỷ lệ hủy**, **Doanh thu thực nhận vs Tổng đặt** (loại trừ `CANCELLED`/`RETURNED`), **Sản phẩm đang bán / Tồn kho / Sắp hết (`<= 10`)**, **Đơn chờ / Chờ hoàn tiền QR / Đổi trả mở**, **Top 3 bán chạy**, và nút *"Xem giao diện cửa hàng (Chế độ chỉ xem)"*.
-   - Điều phối 5 màn hình: (1) `AdminOrderManagementScreen`, (2) `AdminProductManagementScreen` (có nút `Đồng bộ 48 mẫu`), (3) `AdminVoucherManagementScreen`, (4) `AdminNotificationManagementScreen` (tab log tự động + phát chiến dịch theo `ALL` / `NEW_CUSTOMER` + nút **Xóa** chiến dịch đã gửi qua `deleteCampaign()`), (5) `AdminCustomerOpsScreen` (`3` tab cho `ADMIN`, ẩn tab `Người dùng` và khóa hoàn tiền với `SUPPORT`).
+1. **Bảng điều khiển Quản trị & 6 phân hệ (`AdminDashboardScreen.kt`):**
+   - Nạp KPI thực tế mỗi lần quay về Dashboard (`LaunchedEffect(activeSubScreen)`): kiểm tra `ensureRichCatalogSeeded()`, đọc `orders`, `products`, `returnRequests` và tổng hợp phễu tài chính chuẩn xác qua `AdminReportAnalyticsEngine.computeBusinessReport()` gồm **Tổng đặt hàng (`GMV`) → Tiền đã thu (`Gross Collected`) → Tiền đã hoàn (`Refunds`, khử trùng lặp 1–1 theo `orderId`) → Doanh thu thuần (`Net Revenue = Tiền đã thu - Tiền đã hoàn`)**, **Tổng đơn / Hôm nay / Tỷ lệ hủy**, **Sản phẩm đang bán / Tồn kho / Sắp hết (`<= 10` ở danh sách SP; `<= 3` đôi/SKU trong kiểm kê)**, **Đơn chờ / Chờ hoàn tiền QR / Đổi trả mở**, **Top 3 sản phẩm bán chạy thực tế** (`AdminReportRepository.fetchRealTopSellingProducts()` khấu trừ hàng trả, loại bỏ hoàn toàn số mẫu `totalSoldCount`), và nút *"Xem giao diện cửa hàng (Chế độ chỉ xem)"*.
+   - Điều phối 6 màn hình: (1) `AdminOrderManagementScreen`, (2) `AdminProductManagementScreen` (có nút `Đồng bộ 48 mẫu`), (3) `AdminVoucherManagementScreen`, (4) `AdminNotificationManagementScreen` (tab log tự động + phát chiến dịch theo `ALL` / `NEW_CUSTOMER` + nút **Xóa** chiến dịch đã gửi qua `deleteCampaign()`), (5) `AdminCustomerOpsScreen` (`3` tab cho `ADMIN`, ẩn tab `Người dùng` và khóa hoàn tiền với `SUPPORT`), (6) `AdminInventoryReportScreen` (Báo cáo dữ liệu thực theo 6 mốc thời gian, Kiểm kê kho thực tế Cách A theo 4 phạm vi chống xung đột đồng thời `TOCTOU` lưu biên bản bất biến `inventoryAudits` & Xuất/chia sẻ 3 biểu mẫu CSV chuẩn `UTF-8 BOM` qua `FileProvider`).
 2. **Trung tâm Thông báo Khách hàng (`NotificationScreen.kt:40-473`, `CampaignEligibilityRules.kt`):** Lọc 2 chiều trạng thái (`Tất cả` / `Chưa đọc`) × `5` nhóm (`ORDER`, `PAYMENT`, `PROMOTION`, `SUPPORT`, `SYSTEM`), nút *"Đọc tất cả"*, và chạm vào thông báo đơn hàng sẽ đánh dấu đã đọc hàng loạt bằng `WriteBatch` (`markOrderNotificationsAsRead`) rồi mở `TrackOrderScreen`. Khi đồng bộ chiến dịch vào hộp thư, `CampaignEligibilityRules` tự động chặn các chiến dịch cũ phát trước thời điểm đăng ký tài khoản (`user.createdAt`), lọc đúng nhóm `NEW_CUSTOMER` và ẩn ngay thông báo thuộc chiến dịch đã bị Admin xóa.
 3. **Hồ sơ & Hoàn thiện thông tin (`ProfileScreen.kt:44-552`, `SetupProfileScreen.kt`):** Hỗ trợ chọn 1 trong **7 avatar GitHub (`AssetConfig.PRESET_AVATARS`)**, điền ngày sinh (`DatePickerDialog`), SĐT, địa chỉ mặc định (tự cuộn đẩy lên trên bàn phím ảo qua `WindowInsets.ime` + `BringIntoViewRequester`); khi bấm *"Tiếp tục"* đồng thời hợp nhất `users/{uid}` (`isProfileCompleted = true`) và gọi `AddressRepository.saveAddress(..., isDefault = true)`.
 
-### 10.2. Sổ cái kiểm toán tồn kho bất biến (`inventory_logs` — đầy đủ 10 loại `type` qua 25 `runTransaction`)
+### 10.2. Sổ cái kiểm toán tồn kho bất biến (`inventory_logs` — đầy đủ 11 loại `type` qua 26 `runTransaction`)
 
-Toàn bộ **25 khối `db.runTransaction`** (`OrderRepository.kt`: **22**, `ProductRepository.kt`: **2**, `ChatRepository.kt`: **1**) giữ nhất quán tuyệt đối giữa `variants/{vid}` và `products/{pid}`, đồng thời ghi log kiểm toán chỉ thêm (`Append-only` — `firestore.rules` cấm sửa/xóa) với đầy đủ **10 loại `InventoryLog.type` thực tế**:
+Toàn bộ **26 khối `db.runTransaction`** (`OrderRepository.kt`: **22**, `ProductRepository.kt`: **2**, `ChatRepository.kt`: **1**, `AdminReportRepository.kt`: **1**) giữ nhất quán tuyệt đối giữa `variants/{vid}` và `products/{pid}`, đồng thời ghi log kiểm toán chỉ thêm (`Append-only` — `firestore.rules` cấm sửa/xóa) với đầy đủ **11 loại `InventoryLog.type` thực tế**:
 
 | STT | `InventoryLog.type` | Nơi phát sinh (Lớp & dòng code) | Biến thiên `quantity` | Tác động `variants` & `products` cha | Quyền `firestore.rules` |
 |---:|---|---|---|---|---|
@@ -797,7 +797,8 @@ Toàn bộ **25 khối `db.runTransaction`** (`OrderRepository.kt`: **22**, `Pro
 | 7 | **`RETURN_DEFECTIVE`** | `OrderRepository.inspectReturnedItemWithTransaction()` (`:3182`) | `0` *(`prev == new`)* | Hàng hoàn lỗi NSX (`PASSED_DEFECTIVE`): giảm `soldCount`, **tuyệt đối không cộng lại `stock`** | Chỉ `SUPPORT` / `ADMIN` |
 | 8 | **`EXCHANGE_OUT`** | `OrderRepository.shipExchangeReplacementWithTransaction()` (`:3427, 3476`) | `0` *(đã giữ)* / `-qty` | Xuất giao đôi đổi mới: nếu `exchangeReserved == true` thì ghi `qty = 0` chống trừ kho 2 lần, cộng `soldCount` | Chỉ `SUPPORT` / `ADMIN` |
 | 9 | **`STOCK_IN`** | `ProductRepository.adjustVariantStockWithTransaction()` (`:198`) & `addVariantToProduct()` (`:282`) | `+deltaStock` *(Dương)* | Admin nhập hàng bổ sung hoặc tạo biến thể mới có tồn dương (tự mở `ACTIVE`) | Chỉ `ADMIN` / `SUPPORT` (UI khóa `ADMIN`) |
-| 10 | **`MANUAL_ADJUSTMENT`** | `ProductRepository.adjustVariantStockWithTransaction()` (`:198`) | `actualDelta` *(Âm)* | Admin giảm tồn thủ công khi kiểm kê hao hụt / xuất hủy trưng bày | Chỉ `ADMIN` / `SUPPORT` |
+| 10 | **`MANUAL_ADJUSTMENT`** | `ProductRepository.adjustVariantStockWithTransaction()` (`:198`) | `actualDelta` *(Âm)* | Admin giảm tồn lẻ thủ công khi hao hụt / xuất hủy trưng bày | Chỉ `ADMIN` / `SUPPORT` |
+| 11 | **`AUDIT_ADJUSTMENT`** | `AdminReportRepository.commitStocktakeAudit()` (`:468`) | `liveDelta` *(+/-)* | Chốt phiếu kiểm kê kho thực tế Cách A (4 phạm vi, `<= 3` đôi/SKU, chia lô `<= 400` writes theo SP cha, chống TOCTOU, lưu biên bản bất biến `inventoryAudits`) | Chỉ `ADMIN` |
 
 ### 10.3. Thông báo chống trùng ID (`Lazy Fan-out`) & Push Relay Server 7 kênh 4 vai trò
 
@@ -842,7 +843,7 @@ sequenceDiagram
 ```
 
 - **Phân tách Topic & 7 kênh thông báo Android:** `Guest` (không đăng ký token/topic); `CUSTOMER` (topic `all_customers`, 3 kênh `channel_orders`, `channel_chat`, `channel_promotions`); `SUPPORT` (topic `role_support`, 2 kênh `channel_support_queue`, `channel_support_chat`); `ADMIN` (topic `role_admin`, 2 kênh `channel_admin_orders`, `channel_admin_alerts`).
-- **Bảo mật máy chủ `d:\SoleSense\firestore.rules` (667 dòng):** Áp dụng RBAC kết hợp kiểm soát trường (`affectedKeys().hasOnly(...)`) trên toàn bộ 23 nút Firestore: khóa cứng tài khoản `BLOCKED` ở mọi helper (`:21-38`); tách `SUPPORT` khỏi tab `users` và cấm chạm 7 trường tài chính hoàn tiền trên `orders` (`:40-91`) cùng 5 trường chứng từ trên `returnRequests` (`:513-528`); khóa `products`/`variants`/`vouchers` chỉ cho cập nhật tồn/lượt dùng không âm; liệt kê tường minh **9 nhánh Whitelist trạng thái** trong `isCustomerValidOrderUpdate()` (`:93-262`); và cấp quyền `allow delete: if isAdmin();` trên `notifications` (`:605`).
+- **Bảo mật máy chủ `d:\SoleSense\firestore.rules` (680 dòng):** Áp dụng RBAC kết hợp kiểm soát trường (`affectedKeys().hasOnly(...)`) trên toàn bộ 24 nút Firestore: khóa cứng tài khoản `BLOCKED` ở mọi helper (`:21-38`); tách `SUPPORT` khỏi tab `users` và cấm chạm 7 trường tài chính hoàn tiền trên `orders` (`:40-91`) cùng 5 trường chứng từ trên `returnRequests` (`:513-528`); khóa `products`/`variants`/`vouchers` chỉ cho cập nhật tồn/lượt dùng không âm; liệt kê tường minh **9 nhánh Whitelist trạng thái** trong `isCustomerValidOrderUpdate()` (`:93-262`); và cấp quyền `allow delete: if isAdmin();` trên `notifications` (`:605`).
 
 ---
 
@@ -859,4 +860,4 @@ sequenceDiagram
 | **`L07`** | Giỏ hàng đồng bộ tồn kho & Thẩm định Voucher 9 bước | `1 flowchart TD` | `fig_3_4` | `CartRepository.kt`, `CartScreen.kt`, `VoucherRepository.kt` (`VoucherScopeRules`), `Voucher.kt`, `AdminVoucherManagementScreen.kt` | `carts`, `carts/items`, `variants`, `vouchers`, `users/voucherUsages`, `orders` |
 | **`L08`** | Đặt hàng nguyên tử (`Transaction`) & `COD` vs `VietQR` giữ 5p | `1 sequenceDiagram` + `1 stateDiagram-v2` | `fig_3_4`, `fig_3_11` | `CheckoutViewModel.kt`, `CheckoutScreen.kt`, `QrPaymentDialog.kt`, `OrderRepository.kt` (`OrderFlowRules`), `AdminOrderManagementScreen.kt` | `products`, `variants`, `vouchers`, `voucherUsages`, `orders`, `orders/items`, `payments`, `inventory_logs` |
 | **`L09`** | Hậu mãi khép kín: Đánh giá Cloudinary, Đổi vs Trả, QC & Hoàn tiền 2 chiều | `2 flowchart TD` (`EXCHANGE` vs `RETURN & QR`) | `fig_3_5` | `ReviewRepository.kt`, `CloudinaryHelper.kt`, `OrderRepository.kt`, `VietnamBankSelector.kt`, `MyOrdersScreen.kt`, `AdminCustomerOpsScreen.kt` | `reviews`, `returnRequests`, `orders`, `orders/items`, `payments`, `inventory_logs`, `supportRequests` |
-| **`L10`** | Backoffice 5 phân hệ, Hồ sơ, Sổ cái `InventoryLog` 10 loại, Push & Rules | `1 sequenceDiagram` *(+ `L10-nhẹ` tích hợp)* | `fig_3_12`, `fig_3_13` | `AdminDashboardScreen.kt`, `AdminNotificationManagementScreen.kt`, `ProfileScreen.kt`, `SetupProfileScreen.kt`, `NotificationScreen.kt`, `CampaignEligibilityRules.kt`, `ProductRepository.kt`, `NotificationRepository.kt`, `push/*`, `pushHandler.js`, `firestore.rules` | Toàn bộ **16 root + 7 subcollections** Firestore (`667` dòng rules) & Vercel Push Relay |
+| **`L10`** | Backoffice 6 phân hệ, Hồ sơ, Sổ cái `InventoryLog` 11 loại & Kiểm kê CSV, Push & Rules | `1 sequenceDiagram` *(+ `L10-nhẹ` tích hợp)* | `fig_3_12`, `fig_3_13` | `AdminDashboardScreen.kt`, `AdminInventoryReportScreen.kt`, `AdminStocktakeTab.kt`, `AdminReportRepository.kt`, `AdminReportAnalyticsEngine.kt`, `CsvExportHelper.kt`, `AdminNotificationManagementScreen.kt`, `ProfileScreen.kt`, `SetupProfileScreen.kt`, `NotificationScreen.kt`, `CampaignEligibilityRules.kt`, `ProductRepository.kt`, `NotificationRepository.kt`, `push/*`, `pushHandler.js`, `firestore.rules` | Toàn bộ **17 root + 7 subcollections** Firestore (gồm `inventoryAudits`, `680` dòng rules) & Vercel Push Relay |

@@ -1,0 +1,78 @@
+@startuml
+title Hình 3.8: Biểu đồ Use Case tổng quát hệ thống SoleSense (04 tác nhân)
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+left to right direction
+skinparam actorStyle stick
+skinparam actorBorderColor #1E293B
+skinparam actorBackgroundColor #FFFFFF
+skinparam usecaseBackgroundColor #FFFFFF
+skinparam usecaseBorderColor #1E293B
+skinparam rectangleBorderColor #334155
+skinparam rectangleBackgroundColor #FFFFFF
+
+actor "Khách vãng lai\n(Guest)" as Guest
+actor "Khách hàng\n(CUSTOMER)" as Customer
+actor "Nhân viên CSKH\n(SUPPORT)" as Support
+actor "Quản trị viên\n(ADMIN)" as Admin
+
+Guest <|-- Customer
+
+rectangle "Hệ thống ứng dụng di động SoleSense" {
+  usecase "Xem trang chủ, khám phá\n& tìm kiếm sản phẩm" as UC1
+  usecase "Xem chi tiết giày,\nbảng size & đánh giá" as UC2
+  usecase "Đăng ký / Đăng nhập\n(Email, Google, Facebook)" as UC3
+
+  usecase "Tư vấn ngữ nghĩa\ncùng SoleSense AI" as UC4
+  usecase "Chuyển giao trò chuyện\nsang nhân viên CSKH" as UC5
+  usecase "Quản lý giỏ hàng,\nyêu thích & sổ địa chỉ" as UC6
+  usecase "Đặt hàng COD / VietQR\n& áp mã giảm giá" as UC7
+  usecase "Theo dõi đơn, đánh giá ảnh\n& yêu cầu Đổi/Trả" as UC8
+  usecase "Nhận thông báo & xác nhận\nhoàn tiền / nhận hàng đổi" as UC9
+
+  usecase "Tiếp nhận phiếu 1–1\n& chat trực tiếp CSKH" as UC10
+  usecase "Phản hồi đánh giá, duyệt Đổi/Trả\n& kiểm định kho QC 3 nhánh" as UC11
+  usecase "Xem giao diện cửa hàng\n(chế độ chỉ đọc)" as UC12
+
+  usecase "Quản lý đơn hàng, duyệt VietQR\n& giải ngân hoàn tiền kèm biên lai" as UC13
+  usecase "Quản lý sản phẩm, biến thể,\nnhập kho & đồng bộ catalog" as UC14
+  usecase "Quản lý mã giảm giá\n& chiến dịch thông báo Push" as UC15
+  usecase "Quản lý tài khoản\n& phân quyền người dùng" as UC16
+  usecase "Kiểm kê kho thực tế\n& báo cáo doanh thu / xuất CSV" as UC17
+}
+
+Guest --> UC1
+Guest --> UC2
+Guest --> UC3
+
+Customer --> UC4
+Customer --> UC6
+Customer --> UC7
+Customer --> UC8
+Customer --> UC9
+
+UC4 <.. UC5 : <<extend>>
+UC7 ..> UC6 : <<include>>
+
+Support --> UC3
+Support --> UC10
+Support --> UC11
+Support --> UC12
+
+Admin --> UC3
+Admin --> UC12
+Admin --> UC13
+Admin --> UC14
+Admin --> UC15
+Admin --> UC16
+Admin --> UC17
+Admin --> UC11
+@enduml

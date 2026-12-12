@@ -4,7 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -261,7 +263,7 @@ internal fun RevenueBarChartCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${activeBar.orderCount} đơn • Thực nhận: ${formatVnd(activeBar.secondaryValue)}",
+                                text = "${activeBar.orderCount} đơn • Đã thu: ${formatVnd(activeBar.secondaryValue)}",
                                 fontSize = 11.sp,
                                 color = ReportInkMuted,
                                 maxLines = 1,
@@ -294,17 +296,24 @@ internal fun RevenueBarChartCard(
                     if (span <= 0.0) 1.0 else span
                 }
 
+                val isScrollable = bars.size > 7
+                val slotDp = 46.dp
+                val scrollState = rememberScrollState()
+                LaunchedEffect(bars, isScrollable) {
+                    if (isScrollable) {
+                        scrollState.scrollTo(scrollState.maxValue)
+                    }
+                }
+
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(156.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    // Cột nhãn trục Y gọn gàng
+                    // Cột nhãn trục Y cố định bên trái (căn khớp đúng chiều cao 156.dp của Canvas)
                     Column(
                         modifier = Modifier
-                            .width(46.dp)
-                            .fillMaxHeight()
+                            .width(48.dp)
+                            .height(156.dp)
                             .padding(vertical = 4.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.End
@@ -334,112 +343,134 @@ internal fun RevenueBarChartCard(
 
                     Spacer(modifier = Modifier.width(6.dp))
 
-                    // Vùng vẽ Canvas tương tác
-                    Canvas(
+                    // Khu vực cột + nhãn ngày X: tự giãn đều khi <= 7 cột, dàn ngang vuốt mượt khi > 7 cột
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .pointerInput(bars) {
-                                detectTapGestures { offset ->
-                                    if (bars.isNotEmpty() && size.width > 0) {
-                                        val slotW = size.width.toFloat() / bars.size
-                                        val tapped = (offset.x / slotW).toInt().coerceIn(0, bars.lastIndex)
-                                        selectedIndex = tapped
+                            .then(
+                                if (isScrollable) Modifier.horizontalScroll(scrollState) else Modifier
+                            )
+                    ) {
+                        val contentModifier = if (isScrollable) {
+                            Modifier.width(slotDp * bars.size)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
+
+                        Column(modifier = contentModifier) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(156.dp)
+                                    .pointerInput(bars) {
+                                        detectTapGestures { offset ->
+                                            if (bars.isNotEmpty() && size.width > 0) {
+                                                val slotW = size.width.toFloat() / bars.size
+                                                val tapped = (offset.x / slotW).toInt().coerceIn(0, bars.lastIndex)
+                                                selectedIndex = tapped
+                                            }
+                                        }
+                                    }
+                            ) {
+                                val chartTop = 8.dp.toPx()
+                                val chartBottom = size.height - 8.dp.toPx()
+                                val chartH = (chartBottom - chartTop).coerceAtLeast(1f)
+                                val zeroFraction = (maxPos / valueSpan).toFloat().coerceIn(0f, 1f)
+                                val zeroY = chartTop + chartH * zeroFraction
+
+                                val gridColor = Color(0xFFE5E7EB)
+                                val baselineColor = Color(0xFF9CA3AF)
+
+                                // Lưới ngang top / mid / bottom
+                                drawLine(gridColor, Offset(0f, chartTop), Offset(size.width, chartTop), strokeWidth = 1.dp.toPx())
+                                drawLine(
+                                    gridColor,
+                                    Offset(0f, chartTop + chartH / 2f),
+                                    Offset(size.width, chartTop + chartH / 2f),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                                drawLine(gridColor, Offset(0f, chartBottom), Offset(size.width, chartBottom), strokeWidth = 1.dp.toPx())
+
+                                // Trục 0đ
+                                drawLine(baselineColor, Offset(0f, zeroY), Offset(size.width, zeroY), strokeWidth = 1.2.dp.toPx())
+
+                                val slotWidth = size.width / bars.size.coerceAtLeast(1)
+                                val barWidth = (slotWidth * 0.52f).coerceIn(10.dp.toPx(), 26.dp.toPx())
+                                val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+
+                                bars.forEachIndexed { idx, datum ->
+                                    val centerX = slotWidth * idx + slotWidth / 2f
+                                    val left = centerX - barWidth / 2f
+                                    val isSelected = idx == safeSelected
+
+                                    if (isSelected) {
+                                        drawRoundRect(
+                                            color = Color(0xFFF1F5F9),
+                                            topLeft = Offset(slotWidth * idx + 2.dp.toPx(), chartTop),
+                                            size = Size((slotWidth - 4.dp.toPx()).coerceAtLeast(4f), chartH),
+                                            cornerRadius = corner
+                                        )
+                                    }
+
+                                    val ratio = (abs(datum.value) / valueSpan).toFloat().coerceIn(0f, 1f)
+                                    val rawH = chartH * ratio
+                                    val barH = if (abs(datum.value) > 0.5) rawH.coerceAtLeast(3.dp.toPx()) else 0f
+
+                                    if (barH > 0f) {
+                                        val topY = if (datum.value >= 0.0) (zeroY - barH) else zeroY
+                                        val barColor = when {
+                                            datum.value < 0.0 && isSelected -> Color(0xFFB91C1C)
+                                            datum.value < 0.0 -> Color(0xFFF87171)
+                                            isSelected -> ReportInkPrimary
+                                            else -> Color(0xFF22C55E)
+                                        }
+                                        drawRoundRect(
+                                            color = barColor,
+                                            topLeft = Offset(left, topY),
+                                            size = Size(barWidth, barH),
+                                            cornerRadius = corner
+                                        )
                                     }
                                 }
                             }
-                    ) {
-                        val chartTop = 8.dp.toPx()
-                        val chartBottom = size.height - 8.dp.toPx()
-                        val chartH = (chartBottom - chartTop).coerceAtLeast(1f)
-                        val zeroFraction = (maxPos / valueSpan).toFloat().coerceIn(0f, 1f)
-                        val zeroY = chartTop + chartH * zeroFraction
 
-                        val gridColor = Color(0xFFE5E7EB)
-                        val baselineColor = Color(0xFF9CA3AF)
+                            Spacer(modifier = Modifier.height(4.dp))
 
-                        // Lưới ngang top / mid / bottom
-                        drawLine(gridColor, Offset(0f, chartTop), Offset(size.width, chartTop), strokeWidth = 1.dp.toPx())
-                        drawLine(
-                            gridColor,
-                            Offset(0f, chartTop + chartH / 2f),
-                            Offset(size.width, chartTop + chartH / 2f),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                        drawLine(gridColor, Offset(0f, chartBottom), Offset(size.width, chartBottom), strokeWidth = 1.dp.toPx())
-
-                        // Trục 0đ
-                        drawLine(baselineColor, Offset(0f, zeroY), Offset(size.width, zeroY), strokeWidth = 1.2.dp.toPx())
-
-                        val slotWidth = size.width / bars.size.coerceAtLeast(1)
-                        val barWidth = (slotWidth * 0.58f).coerceIn(6.dp.toPx(), 28.dp.toPx())
-                        val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-
-                        bars.forEachIndexed { idx, datum ->
-                            val centerX = slotWidth * idx + slotWidth / 2f
-                            val left = centerX - barWidth / 2f
-                            val isSelected = idx == safeSelected
-
-                            if (isSelected) {
-                                drawRoundRect(
-                                    color = Color(0xFFF1F5F9),
-                                    topLeft = Offset(slotWidth * idx + 1.dp.toPx(), chartTop),
-                                    size = Size((slotWidth - 2.dp.toPx()).coerceAtLeast(2f), chartH),
-                                    cornerRadius = corner
-                                )
-                            }
-
-                            val ratio = (abs(datum.value) / valueSpan).toFloat().coerceIn(0f, 1f)
-                            val rawH = chartH * ratio
-                            val barH = if (abs(datum.value) > 0.5) rawH.coerceAtLeast(3.dp.toPx()) else 0f
-
-                            if (barH > 0f) {
-                                val topY = if (datum.value >= 0.0) (zeroY - barH) else zeroY
-                                val barColor = when {
-                                    datum.value < 0.0 && isSelected -> Color(0xFFB91C1C)
-                                    datum.value < 0.0 -> Color(0xFFF87171)
-                                    isSelected -> ReportInkPrimary
-                                    else -> Color(0xFF22C55E)
+                            // Nhãn ngày trục X: hiển thị đầy đủ 100% không cắt chữ!
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                bars.forEachIndexed { idx, datum ->
+                                    val labelModifier = if (isScrollable) {
+                                        Modifier.width(slotDp)
+                                    } else {
+                                        Modifier.weight(1f)
+                                    }
+                                    Text(
+                                        text = datum.label,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (idx == safeSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = if (idx == safeSelected) ReportInkPrimary else ReportInkMuted,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = labelModifier
+                                    )
                                 }
-                                drawRoundRect(
-                                    color = barColor,
-                                    topLeft = Offset(left, topY),
-                                    size = Size(barWidth, barH),
-                                    cornerRadius = corner
-                                )
                             }
                         }
                     }
                 }
 
-                // Nhãn trục X tự động giản lược để không đè chữ
-                val labelStep = remember(bars.size) {
-                    when {
-                        bars.size <= 7 -> 1
-                        bars.size <= 14 -> 2
-                        bars.size <= 24 -> 4
-                        else -> 5
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 52.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    bars.forEachIndexed { idx, datum ->
-                        val show = idx == 0 || idx == bars.lastIndex || idx % labelStep == 0
-                        Text(
-                            text = if (show) datum.label else "",
-                            fontSize = 9.5.sp,
-                            fontWeight = if (idx == safeSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                            color = if (idx == safeSelected) ReportInkPrimary else ReportInkMuted,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                if (isScrollable) {
+                    Text(
+                        text = "← Vuốt ngang biểu đồ để xem các ngày trước →",
+                        fontSize = 10.5.sp,
+                        color = ReportInkMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

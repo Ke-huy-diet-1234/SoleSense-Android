@@ -1,0 +1,236 @@
+@startuml
+title Hình 3.13: Lược đồ cơ sở dữ liệu Cloud Firestore (17 tập hợp gốc, 7 tập hợp con) và SQLite cục bộ
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+hide circle
+skinparam linetype ortho
+skinparam entityBackgroundColor #FFFFFF
+skinparam entityBorderColor #1E293B
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #334155
+
+package "1. Người dùng & Tương tác" {
+  entity "users" as users {
+    * userId : String <<PK>>
+    --
+    fullName, email, phone : String
+    role : String (CUSTOMER|SUPPORT|ADMIN)
+    status : String (ACTIVE|BLOCKED)
+    fcmTokens : List<String>
+    createdAt : Timestamp
+  }
+  entity "users/addresses\n<<subcollection>>" as u_addr {
+    * addressId : String <<PK>>
+    --
+    receiverName, phone : String
+    fullAddress : String
+    isDefault : Boolean
+  }
+  entity "users/favorites\n<<subcollection>>" as u_fav {
+    * productId : String <<PK, FK>>
+    --
+    addedAt : Timestamp
+  }
+  entity "users/voucherUsages\n<<subcollection>>" as u_vusage {
+    * usageId : String <<PK>>
+    --
+    voucherId, orderId : String <<FK>>
+    discountAmount : Double
+    usedAt : Timestamp
+  }
+  entity "notifications" as notif {
+    * notificationId : String <<PK>>
+    --
+    userId : String <<FK>>
+    type, targetRole, referenceId : String
+    isRead : Boolean
+    createdAt : Timestamp
+  }
+  entity "notification_campaigns" as camp {
+    * campaignId : String <<PK>>
+    --
+    title, body, targetAudience : String
+    sentBy : String <<FK>>
+    sentAt : Timestamp
+  }
+}
+
+package "2. Danh mục, Kho & Kiểm kê (Module 6)" {
+  entity "brands" as brands {
+    * brandId : String <<PK>>
+    --
+    name, logoUrl, status : String
+  }
+  entity "categories" as cats {
+    * categoryId : String <<PK>>
+    --
+    name, imageUrl, status : String
+  }
+  entity "products" as products {
+    * productId : String <<PK>>
+    --
+    brandId, categoryId : String <<FK>>
+    name, status : String
+    basePrice, salePrice : Double
+    totalStockQuantity : Int
+  }
+  entity "products/variants\n<<subcollection>>" as variants {
+    * variantId : String <<PK>>
+    --
+    sku, color, size : String
+    price : Double
+    stock : Int
+    status : String
+  }
+  entity "inventory_logs" as inv_logs {
+    * logId : String <<PK>>
+    --
+    productId, variantId : String <<FK>>
+    type : String (11 loại, gồm AUDIT_ADJUSTMENT)
+    quantity, previousStock, newStock : Int
+    createdBy : String <<FK>>
+    createdAt : Timestamp
+  }
+  entity "inventoryAudits\n<<bất biến - ADMIN>>" as inv_audits {
+    * auditId : String <<PK>>
+    --
+    auditCode, scopeType : String
+    autoBalanced : Boolean
+    totalCheckedVariants : Int
+    discrepancyCount, totalVarianceQty : Int
+    totalVarianceValue : Double
+    items : List<AuditItemSnapshot>
+    createdBy : String <<FK>>
+    createdAt : Timestamp
+  }
+  entity "config" as config {
+    * docId (catalog) : String <<PK>>
+    --
+    version : Int (11)
+    catalogCount : Int (48)
+    updatedAt : Timestamp
+  }
+}
+
+package "3. Giỏ hàng, Đơn hàng, Thanh toán & Hậu mãi" {
+  entity "carts" as carts {
+    * userId : String <<PK, FK>>
+    --
+    updatedAt : Timestamp
+  }
+  entity "carts/items\n<<subcollection>>" as c_items {
+    * variantId : String <<PK, FK>>
+    --
+    productId : String <<FK>>
+    quantity : Int
+  }
+  entity "vouchers" as vouchers {
+    * voucherId : String <<PK>>
+    --
+    code, discountType, scope : String
+    usageLimit, usedCount, reservedCount : Int
+    isEnabled : Boolean
+  }
+  entity "orders" as orders {
+    * orderId : String <<PK>>
+    --
+    orderCode : String
+    userId, voucherId : String <<FK>>
+    subtotal, discount, shippingFee, totalAmount : Double
+    paymentMethod, paymentStatus, orderStatus : String
+    refundAmount : Double
+    createdAt, completedAt : Timestamp
+  }
+  entity "orders/items\n<<subcollection>>" as o_items {
+    * itemId : String <<PK>>
+    --
+    productId, variantId : String <<FK>>
+    productName, color, size : String
+    unitPrice, subtotal : Double
+    quantity : Int
+  }
+  entity "payments" as payments {
+    * paymentId : String <<PK>>
+    --
+    orderId, userId : String <<FK>>
+    amount : Double
+    status : String (PENDING|SUCCESS|EXPIRED)
+    expiresAt : Timestamp
+  }
+  entity "returnRequests" as returns {
+    * returnId : String <<PK>>
+    --
+    orderId, userId, productId : String <<FK>>
+    type (RETURN|EXCHANGE), status : String
+    qcOutcome : String (3 nhánh)
+    refundAmount : Double
+  }
+  entity "reviews" as reviews {
+    * reviewId : String <<PK>>
+    --
+    productId, userId, orderId : String <<FK>>
+    rating : Int
+    comment, status : String
+    imageUrls : List<String>
+  }
+}
+
+package "4. Trò chuyện AI, Hỗ trợ & SQLite cục bộ" {
+  entity "chats" as chats {
+    * chatId : String <<PK>>
+    --
+    userId, assignedStaffId : String <<FK>>
+    mode (AI|HUMAN), status : String
+    currentRequestId : String <<FK>>
+  }
+  entity "chats/messages\n<<subcollection>>" as c_msgs {
+    * messageId : String <<PK>>
+    --
+    senderType, content, sendStatus : String
+    recommendedProductIds : List<String>
+  }
+  entity "supportRequests" as sup_req {
+    * requestId : String <<PK>>
+    --
+    chatId, userId, assignedStaffId : String <<FK>>
+    status (WAITING|ASSIGNED|RESOLVED) : String
+  }
+  entity "search_history\n<<SQLite cục bộ trên máy>>" as sqlite {
+    * id : INTEGER <<PK>>
+    --
+    keyword : TEXT (tối đa 15 dòng)
+    searched_at : INTEGER
+  }
+}
+
+users ||--o{ u_addr
+users ||--o{ u_fav
+users ||--o{ u_vusage
+users ||--o| carts
+carts ||--o{ c_items
+users ||--o{ orders
+orders ||--o{ o_items
+orders ||--o| payments
+orders ||--o{ returns
+orders ||--o{ reviews
+vouchers ||--o{ orders
+vouchers ||--o{ u_vusage
+brands ||--o{ products
+cats ||--o{ products
+products ||--o{ variants
+products ||--o{ inv_logs
+users ||--o{ inv_audits
+users ||--o{ notif
+users ||--o{ camp
+users ||--o| chats
+chats ||--o{ c_msgs
+chats ||--o{ sup_req
+@enduml

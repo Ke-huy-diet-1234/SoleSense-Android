@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-09T17:45:00.000Z" agent="SoleSense UML 2.5 Studio" version="24.7.17" type="device">
+  <diagram id="fig_3_7" name="Hình 3.7 - Kiến trúc MVVM">
+    <mxGraphModel dx="1422" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1640" pageHeight="960" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c11" value="KIẾN TRÚC PHẦN MỀM PHÍA ỨNG DỤNG — MÔ HÌNH MVVM KẾT HỢP REPOSITORY (UDF)" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Arial;fontSize=17;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="20" y="8" width="1600" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="c12" value="1. TẦNG GIAO DIỆN
+(Jetpack Compose &amp;amp; Material 3)" style="swimlane;whiteSpace=wrap;html=1;startSize=52;rounded=1;arcSize=3;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;fontColor=#000000;fontFamily=Arial;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="66" width="356" height="796" as="geometry" />
+        </mxCell>
+        <mxCell id="c13" value="&lt;b&gt;Điều hướng phân quyền&lt;/b&gt;&lt;br&gt;MainScreen &amp;amp; AppNavHost 4 vai trò,&lt;br&gt;BackHandler nội bộ &amp;amp; Xem thử chỉ đọc" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="50" y="138" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c14" value="&lt;b&gt;Màn hình khách hàng&lt;/b&gt;&lt;br&gt;Trang chủ, khám phá, chi tiết,&lt;br&gt;giỏ hàng, thanh toán, trò chuyện, đơn" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="50" y="314" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c15" value="&lt;b&gt;Bảng điều khiển nội bộ&lt;/b&gt;&lt;br&gt;Trung tâm hỗ trợ CSKH &amp;amp;&lt;br&gt;6 phân hệ quản trị viên (gồm kiểm kê)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="50" y="490" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c16" value="&lt;b&gt;Thành phần dùng chung&lt;/b&gt;&lt;br&gt;ProductCard, hộp thoại VietQR,&lt;br&gt;biểu đồ Canvas &amp;amp; bảng đo cỡ chân" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="50" y="666" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c17" value="Sự kiện UI" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="386" y="310" as="sourcePoint" />
+            <mxPoint x="438" y="310" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c18" value="StateFlow" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="438" y="560" as="sourcePoint" />
+            <mxPoint x="386" y="560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c19" value="2. TẦNG TRẠNG THÁI
+(ViewModel &amp;amp; StateFlow)" style="swimlane;whiteSpace=wrap;html=1;startSize=52;rounded=1;arcSize=3;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;fontColor=#000000;fontFamily=Arial;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="438" y="66" width="356" height="796" as="geometry" />
+        </mxCell>
+        <mxCell id="c20" value="&lt;b&gt;Quản lý xác thực &amp;amp; phiên&lt;/b&gt;&lt;br&gt;AuthViewModel &amp;amp; UserSessionManager&lt;br&gt;(SnapshotListener khóa tức thì)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="458" y="138" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c21" value="&lt;b&gt;Trang chủ &amp;amp; Chi tiết SP&lt;/b&gt;&lt;br&gt;HomeViewModel, ProductDetailViewModel&lt;br&gt;&amp;amp; thực thi tiếp thao tác chờ" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="458" y="314" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c22" value="&lt;b&gt;Giỏ hàng &amp;amp; Thanh toán&lt;/b&gt;&lt;br&gt;CheckoutViewModel: Voucher 9 bước,&lt;br&gt;đếm ngược QR 5p theo đồng hồ thực" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="458" y="490" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c23" value="&lt;b&gt;Hội thoại AI &amp;amp; Hỗ trợ&lt;/b&gt;&lt;br&gt;ChatViewModel: cửa sổ trượt 12 tin,&lt;br&gt;hủy coroutine AI ngay khi chuyển CSKH" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="458" y="666" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c24" value="Tác vụ bất đồng bộ" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="794" y="310" as="sourcePoint" />
+            <mxPoint x="846" y="310" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c25" value="Kết quả" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="846" y="560" as="sourcePoint" />
+            <mxPoint x="794" y="560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c26" value="3. TẦNG NGHIỆP VỤ
+(13 Repository + bộ phân tích Kotlin)" style="swimlane;whiteSpace=wrap;html=1;startSize=52;rounded=1;arcSize=3;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;fontColor=#000000;fontFamily=Arial;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="846" y="66" width="356" height="796" as="geometry" />
+        </mxCell>
+        <mxCell id="c27" value="&lt;b&gt;Kho sản phẩm &amp;amp; Giỏ hàng&lt;/b&gt;&lt;br&gt;Product, Brand, Category, Cart,&lt;br&gt;Favorite &amp;amp; Address Repository" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="866" y="138" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c28" value="&lt;b&gt;Đơn hàng &amp;amp; Hậu mãi&lt;/b&gt;&lt;br&gt;OrderRepository (22 Transactions),&lt;br&gt;sổ cái kho 11 loại, QC 3 nhánh &amp;amp; hoàn tiền" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="866" y="314" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c29" value="&lt;b&gt;AI ngữ nghĩa &amp;amp; Hỗ trợ 1–1&lt;/b&gt;&lt;br&gt;ChatRepository + CatalogQueryAnalyzer&lt;br&gt;(13 ý định, hậu kiểm) &amp;amp; khóa phiếu 1–1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="866" y="490" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c30" value="&lt;b&gt;Kiểm kê, báo cáo &amp;amp; thông báo&lt;/b&gt;&lt;br&gt;AdminReportRepository, AnalyticsEngine,&lt;br&gt;CsvExportHelper (UTF-8 BOM) &amp;amp; Push 7 kênh" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="866" y="666" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c31" value="Ghi / Giao dịch" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1202" y="310" as="sourcePoint" />
+            <mxPoint x="1254" y="310" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c32" value="Realtime" style="edgeStyle=none;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#000000;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#000000;labelBackgroundColor=#FFFFFF;dashed=1;dashPattern=6 4;startArrow=none;endArrow=classic;endFill=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1254" y="560" as="sourcePoint" />
+            <mxPoint x="1202" y="560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c33" value="4. NGUỒN DỮ LIỆU
+(Đám mây &amp;amp; Cục bộ)" style="swimlane;whiteSpace=wrap;html=1;startSize=52;rounded=1;arcSize=3;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;fontColor=#000000;fontFamily=Arial;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1254" y="66" width="356" height="796" as="geometry" />
+        </mxCell>
+        <mxCell id="c34" value="&lt;b&gt;Cloud Firestore (NoSQL)&lt;/b&gt;&lt;br&gt;17 tập hợp gốc + 7 tập hợp con&lt;br&gt;&amp;amp; 680 dòng firestore.rules (26 Tx)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1274" y="138" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c35" value="&lt;b&gt;Firebase Auth, AI &amp;amp; Push&lt;/b&gt;&lt;br&gt;Gemini 3.5 / 3.8 Flash + App Check&lt;br&gt;&amp;amp; Firebase Cloud Messaging (FCM)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1274" y="314" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c36" value="&lt;b&gt;Dịch vụ ngoài &amp;amp; Relay&lt;/b&gt;&lt;br&gt;Push Relay (Vercel), Cloudinary API,&lt;br&gt;VietQR Image API &amp;amp; GitHub CDN" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1274" y="490" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c37" value="&lt;b&gt;Lưu trữ cục bộ trên máy&lt;/b&gt;&lt;br&gt;SQLite search_history (8 gợi ý,&lt;br&gt;tối đa 15 dòng) &amp;amp; SharedPreferences" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.3;fontColor=#000000;fontFamily=Arial;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1274" y="666" width="316" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="c38" value="Thành phần dùng chung toàn ứng dụng: UserSessionManager thời gian thực (chặn tài khoản khóa) • NetworkObserver • Bộ lọc khám phá • FileProvider xuất CSV" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.8;fontColor=#000000;fontFamily=Arial;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="884" width="1580" height="52" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

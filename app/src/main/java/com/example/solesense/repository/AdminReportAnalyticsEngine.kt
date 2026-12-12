@@ -270,6 +270,7 @@ object AdminReportAnalyticsEngine {
     private const val CRLF = "\r\n"
     const val DEFAULT_MAX_TX_WRITES = 400
     const val MAX_AUDIT_SNAPSHOT_ITEMS = 600
+    const val LOW_STOCK_SKU_THRESHOLD = 3
 
     val COLLECTED_PAYMENT_STATUSES = setOf(
         "SUCCESS",
@@ -559,7 +560,7 @@ object AdminReportAnalyticsEngine {
                     sellableInventoryValuation += valVnd
                     if (safeStock == 0) {
                         outOfStockVariantsCount++
-                    } else if (safeStock in 1..10) {
+                    } else if (safeStock in 1..LOW_STOCK_SKU_THRESHOLD) {
                         lowStockVariantsCount++
                     }
                 }
@@ -1217,10 +1218,10 @@ object AdminReportAnalyticsEngine {
         sb.append(CRLF)
 
         sb.append(csvRow("CHỈ SỐ TÀI CHÍNH & VẬN HÀNH (KPI)", "GIÁ TRỊ", "ĐƠN VỊ / GHI CHÚ")).append(CRLF)
-        sb.append(csvRow("Doanh thu gộp (GMV)", report.gmv, "VNĐ (${report.validGmvOrdersCount} đơn hợp lệ)")).append(CRLF)
-        sb.append(csvRow("Doanh thu thực nhận (Gross Collected)", report.grossCollected, "VNĐ (${report.collectedOrdersCount} đơn đã thu tiền)")).append(CRLF)
-        sb.append(csvRow("Tổng tiền đã hoàn (Refunds)", report.refundedAmount, "VNĐ (${report.refundedCasesCount} hồ sơ đã hoàn tất)")).append(CRLF)
-        sb.append(csvRow("Doanh thu thuần (Net Revenue)", report.netRevenue, "VNĐ (Thực nhận - Đã hoàn)")).append(CRLF)
+        sb.append(csvRow("Tổng đặt hàng (GMV)", report.gmv, "VNĐ (${report.validGmvOrdersCount} đơn hợp lệ, gồm đơn đang giao)")).append(CRLF)
+        sb.append(csvRow("Tiền đã thu (Gross Collected)", report.grossCollected, "VNĐ (${report.collectedOrdersCount} đơn tiền đã vào shop)")).append(CRLF)
+        sb.append(csvRow("Tiền đã hoàn (Refunds)", report.refundedAmount, "VNĐ (${report.refundedCasesCount} hồ sơ đã hoàn tất)")).append(CRLF)
+        sb.append(csvRow("Doanh thu thuần (Net Revenue)", report.netRevenue, "VNĐ (Tiền đã thu - Tiền đã hoàn)")).append(CRLF)
         sb.append(csvRow(" Khoản chờ hoàn / đang đối soát", report.pendingRefundAmount, "VNĐ (${report.pendingRefundCasesCount} hồ sơ)")).append(CRLF)
         sb.append(csvRow("Tổng trợ giá Voucher thực tế", report.voucherDiscountTotal, "VNĐ (${report.voucherOrderCount} đơn áp mã)")).append(CRLF)
         sb.append(csvRow("Giá trị tồn kho hiện tại", report.inventoryValuation, "VNĐ (${report.totalStockPairs} đôi)")).append(CRLF)

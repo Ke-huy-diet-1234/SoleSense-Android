@@ -1,0 +1,68 @@
+@startuml
+title Hình 3.11: Biểu đồ tuần tự đặt hàng nguyên tử và thanh toán VietQR giữ chỗ 5 phút
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+autonumber
+skinparam participantBackgroundColor #FFFFFF
+skinparam participantBorderColor #1E293B
+skinparam sequenceLifeLineBorderColor #475569
+skinparam sequenceGroupBackgroundColor #F8FAFC
+skinparam sequenceGroupBorderColor #334155
+
+actor "Khách hàng" as User
+participant "CheckoutViewModel" as VM
+participant "OrderRepository" as Repo
+database "Cloud Firestore" as FS
+actor "Quản trị viên" as Admin
+
+User -> VM : Chọn sản phẩm, Voucher & VietQR -> Bấm "Đặt hàng"
+activate VM
+VM -> VM : Thẩm định Voucher 9 bước (VoucherScopeRules)
+VM -> Repo : createOrderWithTransaction(...)
+activate Repo
+Repo -> FS : db.runTransaction [READ: variants, products, vouchers]
+activate FS
+
+alt Đủ tồn kho & Voucher hợp lệ
+  FS -> FS : [WRITE] Trừ variants.stock, ghi inventory_logs (SALE),\ntăng vouchers.reservedCount + 1,\ntạo Order (AWAITING_PAYMENT) & Payment (hạn 300s)
+  FS --> Repo : Commit thành công (Order + Payment)
+  Repo --> VM : Trả về đơn hàng & URL VietQR động
+else Thiếu tồn kho (tranh chấp stock = 1) hoặc Voucher hết lượt
+  FS --> Repo : Abort / Ném lỗi hết hàng
+  Repo --> VM : Result.failure (thông báo hết hàng, không âm kho)
+end
+deactivate FS
+deactivate Repo
+
+opt Đặt hàng VietQR thành công
+  VM --> User : Mở hộp thoại VietQR (đếm ngược 5 phút Wall-Clock)
+  alt Khách chuyển khoản & Admin duyệt trong 5 phút
+    Admin -> Repo : adminConfirmQrPaymentAndOrder(orderId)
+    activate Repo
+    Repo -> FS : Transaction lũy đẳng: Payment=SUCCESS, Order=CONFIRMED,\nchuyển reservedCount -> usedCount
+    activate FS
+    FS --> VM : SnapshotListener báo Payment == SUCCESS
+    deactivate FS
+    deactivate Repo
+    VM --> User : Chuyển ngay sang màn Đặt hàng thành công
+  else Quá 5 phút (ON_RESUME syncQrTimerWithWallClock) hoặc Khách hủy
+    VM -> Repo : cancelOrExpireQrOrder(orderId, paymentId)
+    activate Repo
+    Repo -> FS : Transaction lũy đẳng: Payment=EXPIRED, Order=CANCELLED,\nhoàn variants.stock, giảm reservedCount, ghi log hoàn kho
+    activate FS
+    FS --> Repo : Hoàn kho thành công
+    deactivate FS
+    deactivate Repo
+    VM --> User : Hiển thị hết hạn 00:00 & thông báo đã hoàn trả kho
+  end
+end
+deactivate VM
+@enduml

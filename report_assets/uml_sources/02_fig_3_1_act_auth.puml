@@ -1,0 +1,65 @@
+@startuml
+title Hình 3.1: Biểu đồ hoạt động quy trình đăng nhập, đăng ký và xác thực phân quyền
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #1E293B
+skinparam ActivityDiamondBackgroundColor #F8FAFC
+skinparam ActivityDiamondBorderColor #1E293B
+skinparam SwimlaneBorderColor #334155
+skinparam SwimlaneTitleBackgroundColor #F1F5F9
+
+|Người dùng|
+start
+:Mở ứng dụng SoleSense;
+
+|Ứng dụng SoleSense|
+:Kiểm tra cờ lần đầu & nạp song song\ndữ liệu Trang chủ;
+if (Đã đăng nhập phiên trước?) then (Chưa)
+  |Người dùng|
+  :Xem cửa hàng ở chế độ Khách (Guest)\nhoặc mở màn hình Đăng nhập / Đăng ký;
+  if (Chọn phương thức xác thực?) then (Email / Mật khẩu)
+    :Nhập Email, Mật khẩu (hoặc Đăng ký mới);
+  elseif (Google) then (Google)
+    :Chọn tài khoản qua Google Credential Manager;
+  else (Facebook)
+    :Xác thực qua Facebook Login SDK\n(App Facebook / Chrome Custom Tabs);
+  endif
+else (Đã có phiên)
+endif
+
+|Firebase Auth & Cloud Firestore|
+:Xác thực thông tin đăng nhập;
+if (Xác thực thành công?) then (Thất bại)
+  |Người dùng|
+  :Nhận thông báo lỗi tiếng Việt\n(sai mật khẩu, trùng email...);
+  stop
+else (Thành công)
+  |Firebase Auth & Cloud Firestore|
+  :Đọc / tạo mới hồ sơ users/{uid}\nvà mở lắng nghe thời gian thực;
+  if (Trạng thái tài khoản == BLOCKED?) then (Bị khóa)
+    |Ứng dụng SoleSense|
+    :Xóa FCM token, hủy topic,\nđăng xuất và chuyển về Guest;
+    stop
+  else (ACTIVE)
+    |Ứng dụng SoleSense|
+    :Đồng bộ FCM token & đăng ký topic theo vai trò;
+    if (Vai trò users/{uid}.role?) then (ADMIN)
+      :Điều hướng vào Bảng điều khiển Quản trị\n(6 phân hệ + Kiểm kê & Báo cáo);
+    elseif (SUPPORT) then (SUPPORT)
+      :Điều hướng vào Trung tâm Hỗ trợ CSKH\n(Hàng chờ phiếu, Chat 2 chiều, Đánh giá/Đổi trả);
+    else (CUSTOMER)
+      :Điều hướng vào Giao diện Khách hàng\n(Thực thi tiếp thao tác chờ nếu có);
+    endif
+    stop
+  endif
+endif
+@enduml

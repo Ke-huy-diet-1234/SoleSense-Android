@@ -1,0 +1,84 @@
+@startuml
+title Hình 2.1: Kiến trúc tổng thể hệ thống ứng dụng di động SoleSense (MVVM + Firebase BaaS)
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam componentBackgroundColor #FFFFFF
+skinparam componentBorderColor #1E293B
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #334155
+skinparam databaseBackgroundColor #FFFFFF
+skinparam databaseBorderColor #1E293B
+skinparam actorBorderColor #1E293B
+skinparam actorBackgroundColor #FFFFFF
+
+package "Tác nhân (04 vai trò)" as Actors {
+  actor "Khách vãng lai\n(Guest)" as Guest
+  actor "Khách hàng\n(CUSTOMER)" as Customer
+  actor "Nhân viên CSKH\n(SUPPORT)" as Support
+  actor "Quản trị viên\n(ADMIN)" as Admin
+}
+
+package "Ứng dụng Android Native (Kotlin + Jetpack Compose)" as App {
+  package "Tầng Giao diện (Presentation)" {
+    [Giao diện khách hàng\n(Trang chủ, Khám phá, Giỏ, Chat, Đơn)] as UI_C
+    [Giao diện vận hành nội bộ\n(CSKH, 6 phân hệ Quản trị & Kiểm kê)] as UI_A
+  }
+  package "Tầng Trạng thái (ViewModel & StateFlow)" {
+    [ViewModel màn hình & UDF] as VM
+    [UserSessionManager (Realtime)\n& NetworkObserver] as Sess
+  }
+  package "Tầng Nghiệp vụ & Dữ liệu (Repository + Pure Kotlin)" {
+    [13 Repository & Luật thuần Kotlin\n(OrderFlow, Voucher, AnalyticsEngine)] as Repo
+    [CatalogQueryAnalyzer\n(Grounding, Hậu kiểm, 13 ý định)] as CQA
+    [PushDispatchClient & CsvExportHelper] as Util
+  }
+  database "Lưu trữ cục bộ\nSQLite (lịch sử tìm kiếm)\nSharedPreferences" as LocalDB
+}
+
+package "Nền tảng đám mây Firebase (Serverless BaaS)" as FB {
+  [Firebase Authentication\n(Email, Google, Facebook OAuth)] as Auth
+  database "Cloud Firestore\n(17 root + 7 subcollections,\n678 dòng firestore.rules RBAC)" as FS
+  [Firebase AI Logic + App Check\n(Gemini 3.5 Flash-Lite / 3.5 / 3.8 Flash)] as AI
+  [Firebase Cloud Messaging\n(FCM Data-Only, 7 kênh)] as FCM
+}
+
+package "Máy chủ trung gian & Dịch vụ bên thứ ba" as Ext {
+  [Push Relay Server (Vercel)\nNode.js + Firebase Admin SDK] as Relay
+  [Cloudinary API\n(Ảnh đánh giá, đổi/trả, biên lai)] as Cloud
+  [VietQR Image API\n(Mã QR chuyển khoản động)] as QR
+  [GitHub CDN\n(Banner, logo SVG, ảnh sản phẩm)] as CDN
+}
+
+Guest --> UI_C
+Customer --> UI_C
+Support --> UI_A
+Admin --> UI_A
+
+UI_C --> VM
+UI_A --> VM
+VM --> Sess
+VM --> Repo
+Repo --> CQA
+Repo --> Util
+Repo --> LocalDB
+
+Sess --> Auth : HTTPS/TLS
+Repo --> FS : Realtime / Transaction
+Repo --> AI : Firebase AI SDK
+Util --> Relay : REST (JWT)
+Relay --> FCM : Admin SDK
+FCM --> App : Push 7 kênh
+Util --> Cloud : Upload ảnh
+Repo --> QR : Sinh QR động
+UI_C --> CDN : Coil Image
+@enduml

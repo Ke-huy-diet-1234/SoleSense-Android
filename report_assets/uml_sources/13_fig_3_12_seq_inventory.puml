@@ -1,0 +1,61 @@
+@startuml
+title Hình 3.12: Biểu đồ tuần tự quản trị viên điều chỉnh tồn kho / kiểm kê và ghi sổ cái nhật ký kho
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+autonumber
+skinparam participantBackgroundColor #FFFFFF
+skinparam participantBorderColor #1E293B
+skinparam sequenceLifeLineBorderColor #475569
+skinparam sequenceGroupBackgroundColor #F8FAFC
+skinparam sequenceGroupBorderColor #334155
+
+actor "Quản trị viên\n(ADMIN)" as Admin
+participant "AdminProduct /\nAdminInventoryReport" as UI
+participant "ProductRepository /\nAdminReportRepository" as Repo
+database "Cloud Firestore" as FS
+
+alt Nhánh 1: Nhập kho / Điều chỉnh lẻ 1 biến thể
+  Admin -> UI : Chọn biến thể, nhập số lượng & lý do -> Xác nhận
+  activate UI
+  UI -> Repo : adjustVariantStockWithTransaction(productId, variantId, delta, reason)
+  activate Repo
+  Repo -> FS : db.runTransaction [READ variant & product]
+  activate FS
+  FS -> FS : [WRITE] Cập nhật variants.stock & products.totalStockQuantity,\nghi inventory_logs (STOCK_IN / MANUAL_ADJUSTMENT)
+  FS --> Repo : Commit thành công
+  deactivate FS
+  Repo --> UI : Cập nhật tồn kho mới
+  deactivate Repo
+  UI --> Admin : Hiển thị thành công
+  deactivate UI
+else Nhánh 2: Chốt phiên Kiểm kê kho hàng loạt (Cách A — Module 6)
+  Admin -> UI : Nhập tồn thực tế nhiều SKU -> Xác nhận chốt phiếu kiểm kê
+  activate UI
+  UI -> Repo : commitStocktakeAudit(entries, autoBalanceStock = true)
+  activate Repo
+  Repo -> FS : Kiểm tra quyền ADMIN & chia chunk <= 400 lệnh theo SP cha
+  Repo -> FS : db.runTransaction [READ biến thể lệch & toàn bộ biến thể anh em]
+  activate FS
+  alt Không có xung đột tồn kho đồng thời (TOCTOU)
+    FS -> FS : [WRITE] Cập nhật variants.stock = actualStock (giữ cờ DISABLED),\ntính lại products.totalStockQuantity từ tổng anh em,\nghi inventory_logs (AUDIT_ADJUSTMENT) & lưu inventoryAudits bất biến
+    FS --> Repo : Commit thành công (InventoryAudit)
+    Repo --> UI : Trả về biên bản kiểm kê KK-YYYYMMDD-xxx
+    UI --> Admin : Thông báo chốt phiếu thành công & cho phép xuất CSV
+  else Phát hiện biến thể vừa đổi tồn kho trong lúc kiểm
+    FS --> Repo : Ném AuditConcurrencyConflictException (kèm tồn mới nhất)
+    Repo --> UI : Trả danh sách SKU xung đột
+    UI --> Admin : Hiện hộp thoại đối chiếu (Làm mới theo kho / Ghi đè)
+  end
+  deactivate FS
+  deactivate Repo
+  deactivate UI
+end
+@enduml

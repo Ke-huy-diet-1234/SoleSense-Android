@@ -1,0 +1,66 @@
+@startuml
+title Hình 3.10: Biểu đồ tuần tự chức năng chuyển giao hỗ trợ từ AI sang nhân viên (giao dịch 1–1)
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam defaultFontColor #111827
+skinparam ArrowColor #1E293B
+skinparam ArrowThickness 1.2
+skinparam RoundCorner 6
+skinparam padding 6
+
+autonumber
+skinparam participantBackgroundColor #FFFFFF
+skinparam participantBorderColor #1E293B
+skinparam sequenceLifeLineBorderColor #475569
+skinparam sequenceGroupBackgroundColor #F8FAFC
+skinparam sequenceGroupBorderColor #334155
+
+actor "Khách hàng" as User
+participant "ChatViewModel" as VM
+participant "ChatRepository" as Repo
+database "Cloud Firestore" as FS
+participant "Push Relay (Vercel)\n& FCM" as Push
+actor "Nhân viên CSKH" as Staff
+
+User -> VM : Bấm nút "Gặp nhân viên"
+activate VM
+VM -> VM : aiProcessingJob?.cancel()
+VM -> Repo : requestHumanSupport(chatId, userId, preview)
+activate Repo
+Repo -> FS : Đổi tin AI PROCESSING -> CANCELLED
+Repo -> FS : Tạo supportRequests (WAITING) & cập nhật chats (HUMAN)
+activate FS
+FS --> Repo : requestId
+deactivate FS
+Repo -> Push : Đẩy thông báo topic role_support
+Push --> Staff : Hiển thị thông báo hàng chờ hỗ trợ
+deactivate Repo
+deactivate VM
+
+Staff -> Repo : Bấm "Tiếp nhận" -> staffAssignTicketTransaction(requestId)
+activate Repo
+Repo -> FS : db.runTransaction (READ status & assignedStaffId)
+activate FS
+
+alt status == WAITING && assignedStaffId == null
+  FS -> FS : Cập nhật supportRequests & chats sang ASSIGNED
+  FS --> Repo : Commit thành công
+  Repo -> Push : Gửi Push thông báo đã tiếp nhận cho Khách hàng
+  Push --> User : Thông báo "Nhân viên đã tiếp nhận hỗ trợ"
+  Repo --> Staff : Mở cửa sổ trò chuyện trực tiếp 2 chiều
+else Đã bị nhân viên khác tiếp nhận trước
+  FS --> Repo : Ném IllegalStateException
+  Repo --> Staff : Thông báo phiếu đã có người nhận
+end
+deactivate FS
+deactivate Repo
+
+Staff -> Repo : Trao đổi xong -> staffResolveTicket(requestId, chatId)
+activate Repo
+Repo -> FS : Đóng phiếu (RESOLVED) & trả chats về mode = AI
+Repo -> Push : Gửi Push hoàn tất phiên cho Khách hàng
+Push --> User : Bật hộp thoại chấm sao phiên hỗ trợ (1–5 sao)
+deactivate Repo
+@enduml

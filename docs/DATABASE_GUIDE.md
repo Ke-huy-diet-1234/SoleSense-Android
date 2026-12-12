@@ -1,7 +1,7 @@
 # TÀI LIỆU GIẢI THÍCH CHI TIẾT CƠ SỞ DỮ LIỆU SOLESENSE (`DATABASE_GUIDE.md`)
 
 - **Hệ thống:** Ứng dụng Thương mại Điện tử Giày Thể thao & Tư vấn AI — **SoleSense**
-- **Phiên bản Schema chuẩn (SSOT):** `SSOT v1.1` — Đồng nhất 100% với `Database.docx` (Chương 1–4) và `d:\SoleSense\firestore.rules` (667 dòng sau bản vá bảo mật A1 và bổ sung quyền xóa thông báo chiến dịch của Admin)
+- **Phiên bản Schema chuẩn (SSOT):** `SSOT v1.1` — Đồng nhất 100% với `Database.docx` (Chương 1–4) và `d:\SoleSense\firestore.rules` (680 dòng sau bản vá bảo mật A1, quyền xóa thông báo chiến dịch và khóa bất biến biên bản kiểm kê `inventoryAudits`)
 - **Dự án Firebase:** `sneakerai-b4f26` (Cloud Firestore NoSQL + Firebase Auth + Firebase AI Logic + FCM)
 - **CSDL Cục bộ Android:** SQLite `solesense_search_history.db` (v1) + `SharedPreferences("solesense_prefs")`
 - **Lưu trữ Đa phương tiện:** Cloudinary (`cloud_name = hbxjrmsz`, `upload_preset = solesense_unsigned`)
@@ -16,7 +16,7 @@ Thay vì đẩy toàn bộ dữ liệu lên máy chủ đám mây hoặc lưu to
 
 | Tầng lưu trữ | Công nghệ / Định danh | Phạm vi dữ liệu | Đặc tính kỹ thuật & Vai trò |
 |---|---|---|---|
-| **Tầng 1 — Đám mây thời gian thực (Remote Cloud)** | **Cloud Firestore NoSQL** (`sneakerai-b4f26`) | **16 Root Collections + 7 Subcollections = 23 nút dữ liệu** | Đồng bộ thời gian thực (`addSnapshotListener`), hỗ trợ Offline Persistence tự động của SDK, giao dịch nguyên tử `runTransaction`, và bảo mật cấp tài liệu bằng `firestore.rules` (RBAC 4 vai trò). |
+| **Tầng 1 — Đám mây thời gian thực (Remote Cloud)** | **Cloud Firestore NoSQL** (`sneakerai-b4f26`) | **17 Root Collections + 7 Subcollections = 24 nút dữ liệu** | Đồng bộ thời gian thực (`addSnapshotListener`), hỗ trợ Offline Persistence tự động của SDK, giao dịch nguyên tử `runTransaction`, và bảo mật cấp tài liệu bằng `firestore.rules` (RBAC 4 vai trò). |
 | **Tầng 2 — CSDL Quan hệ cục bộ (Local SQLite)** | **SQLite** (`solesense_search_history.db`, `version = 1`) | **1 bảng `search_history`** (`keyword`, `searched_at`) | Truy vấn lịch sử tìm kiếm với độ trễ **0ms**, hoạt động hoàn toàn ngoại tuyến, **không tiêu tốn Read/Write Quota của Firestore**, tự động cắt tỉa giữ tối đa 15 từ khóa mới nhất. |
 | **Tầng 3 — Cấu hình nhẹ cục bộ (Key-Value & RAM)** | **`SharedPreferences`** (`solesense_prefs`) & **Pure UI Model** (`ProductModel`) | Khóa `has_seen_onboarding` (`Boolean`); `ProductModel` + `ProductBadge` | Lưu cờ trải nghiệm Onboarding trên máy khách và chuẩn hóa tìm kiếm tiếng Việt không dấu (`ProductMapper.removeVietnameseAccents()`) ngay trên RAM khi hiển thị danh sách sản phẩm. |
 
@@ -24,8 +24,8 @@ Thay vì đẩy toàn bộ dữ liệu lên máy chủ đám mây hoặc lưu to
 
 1. **Tại sao dữ liệu nghiệp vụ chính đặt trên Cloud Firestore?**
    - **Đồng bộ thời gian thực (Real-time Sync):** Phục vụ các luồng sống còn như đếm ngược thanh toán VietQR 5 phút (`observePaymentStatus`), cập nhật trạng thái đơn hàng/đổi trả tức thì, phòng chat AI & CSKH 1–1 (`getChatFlow`, `getMessagesFlow`, `isStaffTyping`/`isUserTyping`), và **thu hồi phiên đăng nhập tức thì khi Admin khóa tài khoản** (`UserSessionManager.attachRealtimeUserListener` phát hiện `users/{uid}.status == "BLOCKED"`).
-   - **Giao dịch nguyên tử chống Race Condition (`runTransaction`):** Toàn bộ dự án sử dụng **25 khối `db.runTransaction`** (`22` trong `OrderRepository.kt`, `2` trong `ProductRepository.kt` và `1` trong `ChatRepository.kt` tại `staffAssignTicketTransaction`) tuân thủ nguyên tắc **READ-before-WRITE** để bảo vệ tồn kho (`variants.stock`), hạn mức voucher (`usedCount + reservedCount <= usageLimit`), và tiếp nhận phiếu CSKH 1–1.
-   - **Offline Cache & Bảo mật tập trung:** SDK Firestore tự lưu cache phục vụ xem lại catalog/đơn hàng khi mạng chập chờn, kết hợp chặt chẽ với Firebase Authentication và `firestore.rules` (667 dòng) kiểm soát quyền theo từng vai trò (`Guest`, `CUSTOMER`, `SUPPORT`, `ADMIN`).
+   - **Giao dịch nguyên tử chống Race Condition (`runTransaction`):** Toàn bộ dự án sử dụng **26 khối `db.runTransaction`** (`22` trong `OrderRepository.kt`, `2` trong `ProductRepository.kt`, `1` trong `ChatRepository.kt` và `1` trong `AdminReportRepository.kt` tại `commitStocktakeAudit`) tuân thủ nguyên tắc **READ-before-WRITE** để bảo vệ tồn kho (`variants.stock`), hạn mức voucher (`usedCount + reservedCount <= usageLimit`), và tiếp nhận phiếu CSKH 1–1.
+   - **Offline Cache & Bảo mật tập trung:** SDK Firestore tự lưu cache phục vụ xem lại catalog/đơn hàng khi mạng chập chờn, kết hợp chặt chẽ với Firebase Authentication và `firestore.rules` (680 dòng) kiểm soát quyền theo từng vai trò (`Guest`, `CUSTOMER`, `SUPPORT`, `ADMIN`).
 2. **Tại sao Lịch sử tìm kiếm tách riêng sang SQLite (`solesense_search_history.db`)?**
    - **Độ trễ 0ms & Trải nghiệm gõ phím mượt mà:** Mỗi lần người dùng chạm vào thanh tìm kiếm hoặc nhập từ khóa, ứng dụng đọc/cập nhật ngay `StateFlow<List<String>>` từ SQLite qua `SearchHistoryDatabase` (`@Synchronized`) mà không phải chờ RTT mạng.
    - **Tiết kiệm 100% Quota Firestore:** Nếu lưu mỗi lần tìm kiếm của hàng nghìn người dùng thành document trên Firestore, chi phí Read/Write sẽ tăng đột biến mà dữ liệu này chỉ mang tính tiện ích cá nhân trên từng thiết bị.
@@ -47,11 +47,11 @@ Trong thiết kế NoSQL của Cloud Firestore, quyết định đặt một th�
 | `items` *(orders)* | `orders/{orderId}/items/{itemId}` | Lưu danh sách mặt hàng đã snapshot của từng đơn hàng; giữ nhẹ document `orders/{orderId}` khi danh sách `MyOrdersScreen` tải nhiều đơn hàng cùng lúc. |
 | `messages` | `chats/{chatId}/messages/{messageId}` | Lịch sử hội thoại có thể dài hàng trăm/nghìn tin nhắn kèm metadata gợi ý AI (`recommendationExplanations`); tách subcollection giúp không bao giờ chạm ngưỡng 1 MB của `chats/{chatId}` và dễ dàng lấy Sliding Window 12 tin mới nhất. |
 
-#### B. Khi nào chọn Root Collection (16 Root Collections)
+#### B. Khi nào chọn Root Collection (17 Root Collections)
 
 | Nhóm Root Collection | Danh sách thực thể | Lý do đặt ở cấp Root |
 |---|---|---|
-| **Vận hành đơn, thanh toán & kho** | `orders`, `payments`, `inventory_logs`, `returnRequests` | Màn hình **Admin Dashboard**, **Quản lý đơn hàng**, **Quản lý Đổi/Trả & Hoàn tiền** cần truy vấn **xuyên toàn bộ người dùng** (ví dụ `getAllOrdersForAdmin()`, lọc đơn chờ duyệt hoàn tiền `READY_FOR_REFUND`, truy vết lịch sử biến động kho `inventory_logs`) bằng truy vấn phẳng cấp collection mà **không phải khai báo Collection Group Index phức tạp**. |
+| **Vận hành đơn, thanh toán & kho** | `orders`, `payments`, `inventory_logs`, `inventoryAudits`, `returnRequests` | Màn hình **Admin Dashboard**, **Quản lý đơn hàng**, **Quản lý Đổi/Trả & Hoàn tiền** cần truy vấn **xuyên toàn bộ người dùng** (ví dụ `getAllOrdersForAdmin()`, lọc đơn chờ duyệt hoàn tiền `READY_FOR_REFUND`, truy vết lịch sử biến động kho `inventory_logs`) bằng truy vấn phẳng cấp collection mà **không phải khai báo Collection Group Index phức tạp**. |
 | **Danh mục công khai & Cấu hình** | `config`, `brands`, `categories`, `products`, `vouchers` | Cho phép `Guest` và mọi vai trò đọc trực tiếp tại gốc (`allow read: if true`), chia sẻ dùng chung toàn hệ thống và tham chiếu khóa ngoại logic qua `brandId`, `categoryId`, `productId`, `voucherId`. |
 | **Tương tác & Thông báo** | `reviews`, `notifications`, `notification_campaigns` | `reviews` cần query nhanh theo `productId` (trang chi tiết SP) lẫn theo `userId` (kiểm tra đã đánh giá) và duyệt kiểm duyệt bởi Support/Admin. `notifications` đặt ở Root (thay vì `users/{uid}/notifications`) giúp ghi nhận cả thông báo gửi tới `"ADMIN"` (`userId = "ADMIN"`), quản lý ID tất định chống trùng tập trung (`camp_{uid}_{campId}`, `notif_{uid}_{orderId}_STATUS_{STATUS}`), và dễ thống kê trên toàn hệ thống. |
 | **CSKH & Hồ sơ** | `users`, `carts`, `chats`, `supportRequests` | `supportRequests` bắt buộc là Root Collection để `SupportDashboardScreen` lắng nghe hàng chờ `WAITING` / `ASSIGNED` / `RESOLVED` xuyên mọi khách hàng (`getWaitingSupportRequestsFlow`) và thực hiện `staffAssignTicketTransaction` 1–1. `chats` đặt ở Root với Doc ID tất định `chat_{userId}` giúp nhân viên CSKH mở thẳng phòng chat từ `supportRequests.chatId`. |
@@ -79,7 +79,7 @@ Firestore không hỗ trợ phép `JOIN` phía máy chủ như SQL. Để đảm
 
 ## PHẦN 2. SƠ ĐỒ QUAN HỆ TỔNG THỂ (MERMAID `erDiagram` & KHÓA LIÊN KẾT LOGIC)
 
-### 2.1. Sơ đồ Thực thể — Liên kết Tổng thể (24 Thực thể: 16 Root + 7 Subcollections + 1 SQLite)
+### 2.1. Sơ đồ Thực thể — Liên kết Tổng thể (25 Thực thể: 17 Root + 7 Subcollections + 1 SQLite)
 
 > **Lưu ý đọc sơ đồ:** Cloud Firestore là CSDL NoSQL hướng tài liệu, do đó các đường liên kết trong `erDiagram` dưới đây biểu diễn **quan hệ phân cấp cha–con (Subcollection)** và **khóa ngoại logic (Logical Foreign Keys)** thông qua 12 nhóm khóa: `userId`, `productId`, `variantId`, `orderId`, `voucherId`, `paymentId`, `chatId`, `campaignId`, `requestId`, `returnId`, `brandId`, `categoryId`.
 
@@ -431,7 +431,7 @@ erDiagram
 
 ## PHẦN 3. GIẢI THÍCH CHI TIẾT TỪNG COLLECTION, SUBCOLLECTION VÀ BẢNG SQLITE
 
-> **Quy ước trình bày:** Mỗi mục được đánh số `3.x` kèm mã tham chiếu `[Docx 2.x]` khớp 1–1 với cấu trúc **Chương 2 của `Database.docx`**. Toàn bộ tên trường, kiểu dữ liệu và giá trị enum tuân thủ 100% **`Database.docx` (`SSOT v1.1`)** và **`d:\SoleSense\firestore.rules`** (667 dòng sau bản vá A1 và bổ sung quyền xóa thông báo chiến dịch).
+> **Quy ước trình bày:** Mỗi mục được đánh số `3.x` kèm mã tham chiếu `[Docx 2.x]` khớp 1–1 với cấu trúc **Chương 2 của `Database.docx`**. Toàn bộ tên trường, kiểu dữ liệu và giá trị enum tuân thủ 100% **`Database.docx` (`SSOT v1.1`)** và **`d:\SoleSense\firestore.rules`** (680 dòng sau bản vá A1 và bổ sung quyền xóa thông báo chiến dịch).
 
 ---
 
@@ -1426,7 +1426,7 @@ CREATE TABLE IF NOT EXISTS search_history (
 
 ## PHẦN 4. PHÂN TÍCH QUAN HỆ GIỮA CÁC COLLECTION QUA 06 KỊCH BẢN VẬN HÀNH CỤ THỂ
 
-Phần này chứng minh cách **16 Root Collections, 7 Subcollections và 1 bảng SQLite** phối hợp đồng bộ trong thực tế thông qua **06 kịch bản vận hành chuẩn** của SoleSense. Mỗi kịch bản đều đi kèm sơ đồ luồng Mermaid và bảng biến đổi dữ liệu cụ thể từng bước.
+Phần này chứng minh cách **17 Root Collections, 7 Subcollections và 1 bảng SQLite** phối hợp đồng bộ trong thực tế thông qua **06 kịch bản vận hành chuẩn** của SoleSense. Mỗi kịch bản đều đi kèm sơ đồ luồng Mermaid và bảng biến đổi dữ liệu cụ thể từng bước.
 
 ---
 
@@ -1726,3 +1726,13 @@ sequenceDiagram
 | | `UserSessionManager` (RAM Android) | `sessionState = Authenticated(user)` | Chuyển ngay về **`AppAuthSessionState.Guest`**, `CartRepository.resetBadgeCounts()`, `FavoriteRepository.clearFavoritesState()`, `NotificationRepository.updateUnreadCount(0)`. Đồng thời tại tầng `firestore.rules`, hàm `isNotBlocked()`, `isAdmin()` và `isSupportOrAdmin()` đều kiểm tra `status != "BLOCKED"` nên mọi thao tác từ thiết bị cũ (kể cả token cache) đều bị chặn. |
 | **6B. Tìm kiếm cục bộ SQLite** | `ProductModel.searchKeywords` (RAM) | Tên gốc `"Nike Pegasus 41"`, `"Giày Chạy Bộ"` | `ProductMapper.toProductModel()` gọi `removeVietnameseAccents()` tạo chuỗi: `"nike pegasus 41 nike air jordan pegasus running giày chạy bộ ... giay chay bo ..."`, giúp gõ `"giay chay bo"` hay `"giày chạy bộ"` đều khớp tức thì. |
 | | `solesense_search_history.db -> search_history` (SQLite) | 8 từ khóa seed mặc định (`LIMIT 15`) | `addSearchKeyword("giay chay bo")` thực thi `CONFLICT_REPLACE` với `searched_at = System.currentTimeMillis()`, sau đó chạy câu lệnh `DELETE ... NOT IN (SELECT keyword FROM search_history ORDER BY searched_at DESC LIMIT 15)` đảm bảo bảng luôn tối đa 15 dòng và cập nhật ngay `recentSearches` `StateFlow`. |
+
+
+---
+
+### 3.25. Tập hợp gốc `inventoryAudits` — Biên bản kiểm kê kho bất biến (Phân hệ 6)
+
+- **Đường dẫn:** `inventoryAudits/{auditId}` (`auditCode` định dạng `KK-yyyyMMdd-HHmmss-xx`).
+- **Mục đích:** Lưu trữ bất biến biên bản kiểm kê kho thực tế theo Cách A (chụp tồn từ `Source.SERVER` trên 4 phạm vi `ALL`, `BRAND`, `CATEGORY`, `LOW_STOCK` `<= 3` đôi/SKU; chốt nguyên tử `READ-before-WRITE` chia lô `<= 400` lệnh ghi theo sản phẩm cha, phát hiện xung đột đồng thời `TOCTOU`, ghi sổ cái `inventory_logs` với `type = "AUDIT_ADJUSTMENT"`).
+- **Các trường chính:** `auditId`, `auditCode`, `scopeType`, `scopeFilterId`, `scopeLabel`, `autoBalanced`, `createdBy`, `createdByName`, `totalCheckedVariants`, `matchedCount`, `discrepancyCount`, `surplusCount`, `shortageCount`, `surplusPairs`, `shortagePairs`, `totalVarianceQty`, `totalVarianceValue`, `note`, `items: List<AuditItemSnapshot>`, `createdAt`.
+- **Bảo mật `firestore.rules` (dòng 668–678):** Chỉ `ADMIN` được `read` và `create` (`createdBy == request.auth.uid`); khóa cứng `allow update, delete: if false;`.
